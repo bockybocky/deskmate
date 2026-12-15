@@ -1,0 +1,137 @@
+# -*- coding: utf-8 -*-
+# Deskmate：我的工作網頁（只在本機開，資料不會送出這台電腦）
+# 安裝：不用裝。flask、pywin32 已經解開放在旁邊的 lib 資料夾（給 Python 3.15 用）
+# 啟動：雙擊 start.bat，或執行 python app.py
+#
+# 之後要加新功能：
+#   1. 新增一個 xxx_tool.py，裡面做一個 Blueprint 叫 bp（可以照 calendar_tool.py 抄）
+#      想在首頁總覽顯示數字，再給它一個 bp.summary 函式，回傳 (數量, 一句說明)
+#   2. 在下面 TOOLS 清單加一行 ("網址", "顯示名稱", "說明", "模組名稱", "Blueprint 名稱")
+import importlib
+import os
+import site
+import sys
+import threading
+from datetime import datetime
+import webbrowser
+
+# 先用旁邊 lib 資料夾裡的套件（公司電腦不能上網，沒辦法 pip install）
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+site.addsitedir(os.path.join(HERE, "lib"))
+if sys.version_info[:2] != (3, 15):
+    print(f"注意：這台的 Python 是 {sys.version_info[0]}.{sys.version_info[1]}，"
+          "lib 資料夾裡讀 Outlook 的套件是給 3.15 用的，可能讀不到信。請換一包對應版本的 lib。")
+
+from flask import Flask, render_template_string
+
+APP_NAME = "Deskmate"   # 網頁名稱，想換名字改這裡就好
+HOST = "127.0.0.1"   # 只讓這台電腦自己連，別人連不進來
+PORT = 8765
+
+# (網址, 名稱, 說明, 模組, Blueprint 名稱)
+TOOLS = [
+    ("/mail", "待處理信件", "只寄給我、還沒標完成的信，依內文判斷要不要處理", "mail_tool", "bp"),
+    ("/todo", "我的待辦", "自己的待辦清單，信件可以一鍵轉成待辦", "todo_tool", "bp"),
+    ("/promises", "我答應的事", "我寄出的信裡答應要做、還沒做完的事", "sent_tool", "promises_bp"),
+    ("/waiting", "等別人回覆", "我寄出去的請託或問題，過幾天還沒人回的", "sent_tool", "waiting_bp"),
+    ("/invites", "會議邀請", "還沒接受或拒絕、會議還沒開始的邀請", "invite_tool", "bp"),
+    ("/calendar", "今天的行程", "今天和明天的會議，附上相關的信", "calendar_tool", "bp"),
+    ("/attach", "附件中心", "最近收到的附件，可以搜尋、打開、存檔", "attach_tool", "bp"),
+    ("/weekly", "本週工作摘要", "這週的信依工作串整理，可以複製去寫週報", "weekly_tool", "bp"),
+]
+
+BASE = """<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<title>{{ title }} · {{ app_name }}</title>
+<style>
+ body{font-family:"Microsoft JhengHei",system-ui,sans-serif;margin:0;background:#f5f6f8;color:#222}
+ nav{background:#2b3a55;padding:10px 20px;display:flex;gap:18px;align-items:center}
+ nav a{color:#dfe6f3;text-decoration:none;font-size:15px}
+ nav a.on,nav a:hover{color:#fff;font-weight:bold}
+ nav .brand{color:#fff;font-weight:bold;margin-right:12px}
+ main{padding:20px;max-width:1200px;margin:auto}
+ .card{background:#fff;border-radius:8px;padding:16px 20px;margin-bottom:14px;box-shadow:0 1px 3px #0001}
+ table{border-collapse:collapse;width:100%;font-size:14px}
+ th,td{padding:7px 8px;border-bottom:1px solid #eee;text-align:left;vertical-align:top}
+ th{background:#fafafa;white-space:nowrap}
+ .why{color:#777;font-size:12px}
+ .score{font-weight:bold;text-align:right}
+ .low{opacity:.5}
+ button{cursor:pointer;border:1px solid #bbb;background:#fff;border-radius:4px;padding:3px 8px;font-size:13px}
+ button:hover{background:#eef}
+ .err{color:#b00020}
+ label{margin-right:14px}
+ input[type=number]{width:56px}
+ .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+ .tile{display:block;background:#fff;border-radius:8px;padding:16px 20px;box-shadow:0 1px 3px #0001;
+       text-decoration:none;color:#222;border-top:4px solid #4caf50}
+ .tile.alert{border-top-color:#e53935}
+ .tile:hover{box-shadow:0 2px 8px #0002}
+ .tname{font-weight:bold}
+ .num{font-size:40px;font-weight:bold;margin:6px 0}
+</style></head><body>
+<nav><span class="brand">{{ app_name }}</span>
+ <a href="/" class="{{ 'on' if active=='/' }}">總覽</a>
+ {% for url,name,desc in tools %}<a href="{{ url }}" class="{{ 'on' if active==url }}">{{ name }}</a>{% endfor %}
+</nav>
+<main>{{ body|safe }}</main>
+</body></html>"""
+
+HOME = """<h2>{{ today }}　每日總覽</h2>
+<div class="grid">
+{% for c in cards %}
+ <a class="tile {{ 'alert' if c.alert }}" href="{{ c.url }}">
+  <div class="tname">{{ c.name }}</div>
+  <div class="num">{{ c.count if c.count is not none else '—' }}</div>
+  <div class="why">{{ c.note }}</div>
+ </a>
+{% endfor %}
+</div>
+<p class="why">數字是用各頁的預設設定算的。點進去可以看細節、調設定。</p>"""
+CALM = {"/calendar", "/attach", "/weekly"}   # 這些頁的數字只是資訊，不標紅
+
+app = Flask(__name__)
+LOADED = []   # (網址, 名稱, 說明)
+
+
+def page(title, body, active):
+    """各工具用這個包上共用的導覽列"""
+    return render_template_string(BASE, title=title, body=body, app_name=APP_NAME,
+                                  active=active, tools=LOADED)
+
+
+app.config["PAGE"] = page   # 工具裡用 current_app.config["PAGE"](...) 呼叫
+
+SUMMARY = {}  # 網址 -> 總覽用的函式
+for url, name, desc, modname, bpname in TOOLS:
+    bp = getattr(importlib.import_module(modname), bpname)
+    app.register_blueprint(bp, url_prefix=url)
+    LOADED.append((url, name, desc))
+    if hasattr(bp, "summary"):
+        SUMMARY[url] = bp.summary
+
+
+@app.route("/")
+def home():
+    cards = []
+    for url, name, desc in LOADED:
+        c = dict(url=url, name=name, count=None, note=desc, alert=False)
+        if url in SUMMARY:
+            try:
+                c["count"], c["note"] = SUMMARY[url]()
+                fn = SUMMARY[url]
+                # 工具可以自己決定什麼時候標紅（例如待辦只有逾期才紅）
+                c["alert"] = fn.alert() if hasattr(fn, "alert") else (c["count"] > 0 and url not in CALM)
+            except Exception as e:
+                c["note"] = f"讀不到 Outlook（{type(e).__name__}），請確認 Outlook 有開著"
+        cards.append(c)
+    wd = "一二三四五六日"[datetime.now().weekday()]
+    today = datetime.now().strftime("%m/%d") + f"（{wd}）"
+    return page("每日總覽", render_template_string(HOME, cards=cards, today=today), "/")
+
+
+if __name__ == "__main__":
+    threading.Timer(1.0, lambda: webbrowser.open(f"http://{HOST}:{PORT}/")).start()
+    # threaded=False：一次處理一個請求，Outlook 連線比較穩
+    app.run(host=HOST, port=PORT, debug=False, threaded=False)
