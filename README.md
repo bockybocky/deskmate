@@ -17,7 +17,7 @@
 
 第二版（v1.0-offline）帶進公司時，**壓縮檔被防毒軟體攔下**。
 原因：`pywin32` 解開後有 `.dll`、`.pyd`、`.exe`（例如 `pythonservice.exe`、`Pythonwin.exe`、
-`PyISAPI_loader.dll`），加上 `start.bat`，共二十多個程式檔。研究單位的防毒看到壓縮檔裡夾程式檔就擋。
+`PyISAPI_loader.dll`），加上 `start.bat`，共二十多個程式檔。公司的防毒看到壓縮檔裡夾程式檔就擋。
 
 改法：壓縮檔裡**一個程式檔都不放**。
 - 讀 Outlook 改用 `comtypes`：純 Python，靠 Windows 內建的 ctypes 叫 Outlook，沒有任何 .dll。
