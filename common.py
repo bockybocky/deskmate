@@ -21,14 +21,16 @@ def newest_part(body, limit=3000):
 
 @contextmanager
 def outlook():
-    """在網頁伺服器裡安全地連 Outlook（一定要先 CoInitialize）"""
-    import pythoncom
-    import win32com.client as win32
-    pythoncom.CoInitialize()
+    """在網頁伺服器裡安全地連 Outlook（一定要先 CoInitialize）
+    用 comtypes（純 Python，沒有 .dll／.exe），不用 pywin32：公司防毒會擋壓縮檔裡的程式檔"""
+    import comtypes
+    import comtypes.client
+    comtypes.CoInitialize()
     try:
-        yield win32.Dispatch("Outlook.Application").GetNamespace("MAPI")
+        # dynamic=True：不產生型別包裝檔，不用寫硬碟
+        yield comtypes.client.CreateObject("Outlook.Application", dynamic=True).GetNamespace("MAPI")
     finally:
-        pythoncom.CoUninitialize()
+        comtypes.CoUninitialize()
 
 
 def smtp(ae):

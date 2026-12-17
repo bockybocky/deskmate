@@ -13,12 +13,21 @@
 直接解開放進 `lib/`。`app.py` 一開始就把 `lib/` 加進搜尋路徑，所以公司那邊**不用安裝**，
 解壓縮就能跑。
 
-- `flask` 那一串（網頁）大多是純 Python。`markupsafe` 有編譯過的加速檔，但沒有也能跑。
-- `pywin32`（讀 Outlook）是編譯過的程式，**跟 Python 版本綁死**。公司 Python 升版，
-  `lib/` 就要重做一包。`app.py` 啟動時版本不對會印一行「注意」提醒。
-- `start.bat` 優先用 `py -3.15` 啟動，沒有 `py` 才用 `python`。
+## 為什麼換掉 pywin32、拿掉 start.bat（2026-12-17）
 
-`lib/` 不放進倉庫（裡面是別人的編譯檔，約 22 MB）；成品壓縮檔放在 Releases。
+第二版（v1.0-offline）帶進公司時，**壓縮檔被防毒軟體攔下**。
+原因：`pywin32` 解開後有 `.dll`、`.pyd`、`.exe`（例如 `pythonservice.exe`、`Pythonwin.exe`、
+`PyISAPI_loader.dll`），加上 `start.bat`，共二十多個程式檔。研究單位的防毒看到壓縮檔裡夾程式檔就擋。
+
+改法：壓縮檔裡**一個程式檔都不放**。
+- 讀 Outlook 改用 `comtypes`：純 Python，靠 Windows 內建的 ctypes 叫 Outlook，沒有任何 .dll。
+  用 `dynamic=True`，不產生型別包裝檔、不寫硬碟。
+- `markupsafe` 的加速檔（.pyd）刪掉，它會自動改用純 Python 版。
+- 拿掉 `start.bat`，改成雙擊 `app.py` 啟動；出錯時黑色視窗會停住讓人拍照。
+- `build_lib.py` 打包完會自己檢查壓縮檔，裡面有 .exe／.dll／.pyd／.bat 等任何一種就算失敗、刪掉成品。
+- 因為全是純 Python，公司 Python 升版也不用重做 `lib/`。
+
+`lib/` 不放進倉庫；成品壓縮檔放在 Releases。
 
 ## 怎麼重做一包（在你自己的電腦跑）
 
@@ -27,11 +36,10 @@
 ```
 git clone https://github.com/bockybocky/deskmate.git
 cd deskmate
-python build_lib.py          # 給 Python 3.15
-python build_lib.py 3.16     # 公司升版到 3.16 時
+python build_lib.py
 ```
 
-跑完會產生 `Deskmate.zip`。把它帶進公司，解壓縮到 `C:\Deskmate`，雙擊 `start.bat`。
+跑完會產生 `Deskmate.zip`。把它帶進公司，解壓縮到 `C:\Deskmate`，雙擊 `app.py`。
 
 ## 怎麼驗過的
 

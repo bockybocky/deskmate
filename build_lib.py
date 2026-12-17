@@ -17,7 +17,10 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = ["app.py", "common.py", "mail_tool.py", "sent_tool.py", "calendar_tool.py",
          "invite_tool.py", "attach_tool.py", "todo_tool.py", "weekly_tool.py",
-         "start.bat", "使用說明.txt"]
+         "使用說明.txt"]
+# 公司防毒會擋壓縮檔裡的程式檔（2026-12-17 第一包含 pywin32 的 .dll／.exe 被攔）
+# 壓縮檔裡一個都不能有；markupsafe 的加速檔刪掉也能跑（會改用純 Python 版）
+BLOCKED = (".exe", ".dll", ".pyd", ".bat", ".cmd", ".ps1", ".vbs", ".msi", ".com", ".scr")
 
 
 def main():
@@ -31,6 +34,11 @@ def main():
         os.makedirs(lib, exist_ok=True)
         for f in os.listdir(whl):
             zipfile.ZipFile(os.path.join(whl, f)).extractall(lib)
+    for d, ds, fs in os.walk(lib):
+        for f in fs:
+            if f.lower().endswith(BLOCKED):
+                os.remove(os.path.join(d, f))
+                print("拿掉程式檔：", f)
     out = os.path.join(HERE, "Deskmate.zip")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in FILES:
@@ -40,8 +48,11 @@ def main():
             for f in fs:
                 p = os.path.join(d, f)
                 z.write(p, "Deskmate/" + os.path.relpath(p, HERE).replace(os.sep, "/"))
-    print("完成：", out)
-    print(f"注意：app.py 裡檢查的版本是 3.15，換版本要一起改 sys.version_info 那一行。")
+    bad = [n for n in zipfile.ZipFile(out).namelist() if n.lower().endswith(BLOCKED)]
+    if bad:
+        os.remove(out)
+        sys.exit("失敗：壓縮檔裡還有程式檔，會被公司防毒擋：" + ", ".join(bad))
+    print("完成：", out, "（已檢查：沒有任何程式檔）")
 
 
 if __name__ == "__main__":

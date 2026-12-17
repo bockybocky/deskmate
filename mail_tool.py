@@ -115,7 +115,7 @@ PAGE = """
 </form>
 </div>
 {% if error %}
-<div class="card err">讀不到 Outlook：{{ error }}<br>請確認 Outlook 有開著，並已安裝 pywin32（pip install pywin32）。</div>
+<div class="card err">讀不到 Outlook：{{ error }}<br>請確認 Outlook 有開著，而且 lib 資料夾和 app.py 放在一起。</div>
 {% else %}
 <div class="card">
 <h3>要處理 {{ hits }} 封　<span class="why">（共檢查 {{ rows|length }} 封只寄給你、還沒標完成的信）</span></h3>

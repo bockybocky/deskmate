@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # Deskmate：我的工作網頁（只在本機開，資料不會送出這台電腦）
-# 安裝：不用裝。flask、pywin32 已經解開放在旁邊的 lib 資料夾（給 Python 3.15 用）
-# 啟動：雙擊 start.bat，或執行 python app.py
+# 安裝：不用裝。flask、comtypes 已經解開放在旁邊的 lib 資料夾（全是純 Python，沒有 .dll／.exe）
+# 啟動：雙擊 app.py，或在命令提示字元執行 python app.py
 #
 # 之後要加新功能：
 #   1. 新增一個 xxx_tool.py，裡面做一個 Blueprint 叫 bp（可以照 calendar_tool.py 抄）
@@ -19,9 +19,7 @@ import webbrowser
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 site.addsitedir(os.path.join(HERE, "lib"))
-if sys.version_info[:2] != (3, 15):
-    print(f"注意：這台的 Python 是 {sys.version_info[0]}.{sys.version_info[1]}，"
-          "lib 資料夾裡讀 Outlook 的套件是給 3.15 用的，可能讀不到信。請換一包對應版本的 lib。")
+# lib 裡全是純 Python，Python 升版也不用重做
 
 from flask import Flask, render_template_string
 
@@ -133,5 +131,11 @@ def home():
 
 if __name__ == "__main__":
     threading.Timer(1.0, lambda: webbrowser.open(f"http://{HOST}:{PORT}/")).start()
-    # threaded=False：一次處理一個請求，Outlook 連線比較穩
-    app.run(host=HOST, port=PORT, debug=False, threaded=False)
+    try:
+        # threaded=False：一次處理一個請求，Outlook 連線比較穩
+        app.run(host=HOST, port=PORT, debug=False, threaded=False)
+    except Exception:
+        # 雙擊開的黑色視窗出錯會一閃就關，先停住讓人拍照
+        import traceback
+        traceback.print_exc()
+        input("出錯了，請把這個視窗拍照。按 Enter 關閉。")
