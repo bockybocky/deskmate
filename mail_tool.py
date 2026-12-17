@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 待處理信件：列出 Outlook 收件匣中「只有我一位收件者（不是副本）」且「還沒標完成」的信，
+# 待處理信件：列出 Outlook 收件匣中「收件者只有我一位（副本幾個人都不管）」、主旨沒有［］、且「還沒標完成」的信，
 # 依「內文」判斷要不要處理（不看寄件者是誰）。回覆或轉寄過都不算處理完，要標「完成」才算。
 import re
 from datetime import datetime, timedelta
@@ -25,6 +25,8 @@ DEADLINE = re.compile(
     r"(\d{1,2}\s*[/月]\s*\d{1,2}\s*日?\s*(前|以前|之前)?|截止|期限|到期|"
     r"盡快|儘快|今天|明天|本週|這週|下週一|asap|deadline|due\b|by (mon|tue|wed|thu|fri|eod))",
     re.I)
+
+BRACKETS = "［］[]"   # 主旨有這些括號就不列
 
 DONE_VERBS = {102, 103, 104}   # 已回覆、全部回覆、已轉寄
 # Outlook 內部屬性名稱（拆開寫，避免被信件軟體改成連結）
@@ -74,11 +76,13 @@ def list_mail(days, only_unread):
                 t = naive(it.ReceivedTime)
                 if t < cutoff:
                     break
-                rs = it.Recipients
-                if rs.Count != 1:
+                # 主旨有［］或 [] 的不列（通常是系統或群組加的標籤）
+                if any(c in (it.Subject or "") for c in BRACKETS):
                     continue
-                r = rs.Item(1)
-                if r.Type != 1 or smtp(r.AddressEntry) != me:   # 1 = 收件者（非副本）
+                # 收件者（不算副本）只有我一個；副本有幾個人都不管
+                rs = it.Recipients
+                to = [rs.Item(i) for i in range(1, rs.Count + 1) if rs.Item(i).Type == 1]   # 1 = 收件者
+                if len(to) != 1 or smtp(to[0].AddressEntry) != me:
                     continue
                 if it.FlagStatus == 1 or (only_unread and not it.UnRead):   # 1 = 已標完成
                     continue
