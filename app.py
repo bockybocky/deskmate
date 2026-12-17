@@ -24,6 +24,7 @@ site.addsitedir(os.path.join(HERE, "lib"))
 from flask import Flask, render_template_string
 
 APP_NAME = "Deskmate"   # 網頁名稱，想換名字改這裡就好
+VERSION = "1.2"         # 顯示在左上角，帶進公司時一眼看得出是哪一版
 HOST = "127.0.0.1"   # 只讓這台電腦自己連，別人連不進來
 PORT = 8765
 
@@ -69,7 +70,7 @@ BASE = """<!doctype html>
  .tname{font-weight:bold}
  .num{font-size:40px;font-weight:bold;margin:6px 0}
 </style></head><body>
-<nav><span class="brand">{{ app_name }}</span>
+<nav><span class="brand">{{ app_name }} <small>v{{ version }}</small></span>
  <a href="/" class="{{ 'on' if active=='/' }}">總覽</a>
  {% for url,name,desc in tools %}<a href="{{ url }}" class="{{ 'on' if active==url }}">{{ name }}</a>{% endfor %}
 </nav>
@@ -96,7 +97,7 @@ LOADED = []   # (網址, 名稱, 說明)
 def page(title, body, active):
     """各工具用這個包上共用的導覽列"""
     return render_template_string(BASE, title=title, body=body, app_name=APP_NAME,
-                                  active=active, tools=LOADED)
+                                  version=VERSION, active=active, tools=LOADED)
 
 
 app.config["PAGE"] = page   # 工具裡用 current_app.config["PAGE"](...) 呼叫

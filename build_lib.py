@@ -39,7 +39,9 @@ def main():
             if f.lower().endswith(BLOCKED):
                 os.remove(os.path.join(d, f))
                 print("拿掉程式檔：", f)
-    out = os.path.join(HERE, "Deskmate.zip")
+    import re
+    ver_app = re.search(r'VERSION = "([^"]+)"', open(os.path.join(HERE, "app.py"), encoding="utf-8").read()).group(1)
+    out = os.path.join(HERE, f"Deskmate_v{ver_app}.zip")   # 檔名帶版本，跟網頁左上角一致
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in FILES:
             z.write(os.path.join(HERE, f), "Deskmate/" + f)
