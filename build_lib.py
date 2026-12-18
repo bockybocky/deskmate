@@ -17,7 +17,7 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # 功能頁一律自動收 *_tool.py（v1.3 手寫清單漏了 notes_tool、threads_tool，壓縮檔會缺頁）
-FILES = ["app.py", "common.py", "cache.py", "使用說明.txt"] + sorted(
+FILES = ["app.py", "common.py", "cache.py", "deadline.py", "使用說明.txt"] + sorted(
     f for f in os.listdir(HERE) if f.endswith("_tool.py"))
 # 公司防毒會擋壓縮檔裡的程式檔（2026-12-17 第一包含 pywin32 的 .dll／.exe 被攔）
 # 壓縮檔裡一個都不能有；markupsafe 的加速檔刪掉也能跑（會改用純 Python 版）

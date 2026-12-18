@@ -170,14 +170,40 @@ async function act(url, kind, id, rowId){
 }
 // 「轉成待辦」：按鈕上帶 data-id（信件編號）和 data-title（待辦標題）
 async function toTodo(btn){
-  const due = prompt('到期日（例如 12/20，可以留空）', '');
+  const due = btn.dataset.due || prompt('到期日（例如 12/20，可以留空）', '');
   if(due === null) return;
   const res = await fetch('/todo/add', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({title: btn.dataset.title, due: due, entry_id: btn.dataset.id})});
+      body: JSON.stringify({title: btn.dataset.title, due: due, time: btn.dataset.time || '', entry_id: btn.dataset.id})});
   let j = {}; try { j = await res.json(); } catch(e) { j = {ok:false, error:res.status}; }
   if(!j.ok){ alert('沒成功：' + j.error); return; }
   btn.textContent = '已加待辦'; btn.disabled = true;
 }
+// 待辦提醒：每 60 秒問一次 /todo/due；標題用 textContent 放進去，不拼 HTML
+async function deskmateRemind(id, kind, bar){
+  await fetch('/todo/remind', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({id: id, kind: kind})});
+  bar.remove();
+}
+async function deskmateCheckDue(){
+  try{
+    if(document.getElementById('deskmate-reminder')) return;
+    const j = await (await fetch('/todo/due')).json();
+    if(!j.items || !j.items.length) return;
+    const x = j.items[0], bar = document.createElement('div'), msg = document.createElement('span');
+    bar.id = 'deskmate-reminder'; bar.setAttribute('role', 'alert');
+    bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9;background:#fff3cd;color:#222;padding:12px;text-align:center';
+    msg.textContent = '提醒：' + x.title + (x.due ? '（' + x.due + (x.time ? ' ' + x.time : '') + '）' : '') + ' ';
+    bar.append(msg);
+    [['知道了', 'ack'], ['延後 10 分鐘', 'snooze']].forEach(([label, kind]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+      b.style.marginLeft = '8px'; b.addEventListener('click', () => deskmateRemind(x.id, kind, bar));
+      bar.append(b);
+    });
+    document.body.prepend(bar);
+    if(window.Notification && Notification.permission === 'granted') new Notification('Deskmate 提醒', {body: x.title});
+  }catch(e){}
+}
+deskmateCheckDue(); setInterval(deskmateCheckDue, 60000);
 </script>
 """
 

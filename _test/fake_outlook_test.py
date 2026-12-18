@@ -146,6 +146,9 @@ response = client.get("/mail/")
 check(response.status_code == 200 and "某人" in response.get_data(as_text=True), "待處理信件初始顯示某人")
 # 網頁裡的換行正則要原樣送出；寫成真的換行，瀏覽器腳本整段失效、儲存按鈕沒反應
 check(r"split(/\r?\n/)" in response.get_data(as_text=True), "篩選設定腳本的換行正則沒被拆斷")
+# 提醒腳本不准在 Python 字串裡用 \' 拼 HTML（會被吃成 '，整段腳本失效）
+check("deskmateCheckDue" in response.get_data(as_text=True) and "onclick=\"fetch('/todo/remind'" not in response.get_data(as_text=True),
+      "提醒腳本是安全版本")
 
 cfg = dict(mail_tool.FILTER_DEFAULT)
 cfg.update(threshold=0, sender_excludes=["某人"])
