@@ -116,10 +116,11 @@ import calendar_tool
 import invite_tool
 import mail_tool
 import sent_tool
+import stats_tool
 import threads_tool
 import weekly_tool
 
-for module in (attach_tool, calendar_tool, invite_tool, mail_tool, sent_tool, threads_tool, weekly_tool):
+for module in (attach_tool, calendar_tool, invite_tool, mail_tool, sent_tool, stats_tool, threads_tool, weekly_tool):
     module.outlook = fake_outlook
 
 client = app.app.test_client()
@@ -206,7 +207,8 @@ import re
 import shutil
 import subprocess
 
-PAGES = ("/", "/mail/", "/promises/", "/waiting/", "/threads/", "/todo/", "/todo/?view=board", "/calendar/", "/invites/")
+PAGES = ("/", "/mail/", "/promises/", "/waiting/", "/threads/", "/threads/?person=%E7%8E%8B%E5%B0%8F%E6%98%8E",
+         "/todo/", "/todo/?view=board", "/calendar/", "/invites/", "/stats/")
 SCRIPT_RE = re.compile(r"<script[^>]*>(.*?)</script>", re.S | re.I)
 NODE = shutil.which("node")
 
@@ -263,6 +265,90 @@ check(m is not None and "已逾期" in m.group(0), "討論串逾期的信標紅�
 common.CACHE_FILE = tmp.name  # 已存在的資料夾不能當 sqlite 檔案。
 for path in ("/", "/mail/", "/threads/"):
     check(client.get(path).status_code == 200, f"快取路徑不可寫時 {path} 仍回應 200")
+
+# ---------- 第三批補件（v1.4） ----------
+common.CACHE_FILE = os.path.join(tmp.name, "deskmate_cache.sqlite")
+
+home_v14 = client.get("/").get_data(as_text=True)
+check("v1.4" in home_v14, "首頁左上角顯示 v1.4")
+check("溝通統計" in home_v14, "首頁總覽有「溝通統計」格")
+
+def add_inbox(m):
+    inbox.append(m)
+    ns.folders[6].Items.values.append(m)
+
+
+def add_sent(m):
+    sent.append(m)
+    ns.folders[5].Items.values.append(m)
+
+
+# 1. 已講完的串自動收起來 ＋ 重新打開 ＋ 新信自動清標記
+add_inbox(message("E1", "結束測試", "好的，謝謝！", "張三", "thread-end-yes", received=now - timedelta(minutes=5)))
+add_inbox(message("E2", "未結束測試", "謝謝，另外請補上報價單", "張四", "thread-end-no", received=now - timedelta(minutes=6)))
+
+groups_v14 = {r["subject"]: r for r in threads_tool.collect()}
+check(groups_v14["結束測試"]["ball"] == "已結束" and groups_v14["結束測試"]["ended"],
+      "最後一封為「好的，謝謝！」的串球權為「已結束」")
+check(groups_v14["未結束測試"]["ball"] == "等我回" and not groups_v14["未結束測試"]["ended"],
+      "最後一封為「謝謝，另外請補上報價單」不算結束")
+expected_mine = sum(1 for r in threads_tool.collect(14, True) if r["ball"] == "等我回")
+check(threads_tool.summary()[0] == expected_mine, "已結束的串不算進 bp.summary 等我回數量")
+
+threads_list = client.get("/threads/?view=list").get_data(as_text=True)
+ended_box_m = re.search(r'<details class="ended-box" id="ended-box">.*?</details>\s*(?=<script|$)', threads_list, re.S)
+check(ended_box_m is not None and "結束測試" in ended_box_m.group(0), "已結束的串出現在「已講完的」區")
+before_ended = threads_list.split('id="ended-box"')[0]
+check('data-key="thread-end-yes"' not in before_ended and 'data-key="thread-end-no"' in before_ended, "未結束的串留在主列表、已結束不在主列表")
+
+reopen_resp = client.post("/threads/reopen", json={"key": "thread-end-yes"})
+check(reopen_resp.status_code == 200, "重新打開討論串回應 200")
+after_reopen = threads_tool.collect()
+reopened_row = next(r for r in after_reopen if r["key"] == "thread-end-yes")
+check(not reopened_row["ended"] and reopened_row["ball"] == "等我回", "重新打開後該串不再當作已結束")
+open_order = [r["key"] for r in after_reopen if not r["ended"]]
+check(open_order.index("thread-end-yes") < open_order.index("thread-end-no"), "重新打開後該串回到正常時間排序")
+
+add_inbox(message("E1N", "RE: 結束測試", "收到，感謝", "張三", "thread-end-yes", received=now - timedelta(minutes=1)))
+after_new = threads_tool.collect()
+cleared_row = next(r for r in after_new if r["key"] == "thread-end-yes")
+check(cleared_row["ended"] and "thread-end-yes" not in (common.data_get("thread_reopened", {}) or {}),
+      "再進一封新信後重新打開標記被清掉並重新判斷為已結束")
+
+# 2. 人物時間軸（?person=王小明）＋ 我答應他的事
+add_sent(message("P1", "王小明承諾", "我明天提供最新報價", "我", "thread-a", sent=now - timedelta(hours=1), to="王小明"))
+for pview in ("list", "timeline"):
+    ptext = client.get(f"/threads/?person=王小明&view={pview}").get_data(as_text=True)
+    check("只看：<strong>王小明</strong>" in ptext and "專案甲" in ptext and "專案乙" not in ptext,
+          f"人物時間軸 {pview} 只留和王小明有關的信")
+    check("我明天提供最新報價" in ptext, f"人物時間軸 {pview} 顯示寄給王小明的承諾")
+
+# 3. 溝通統計（/stats/）與固定假資料手算核對
+stats_resp = client.get("/stats/")
+stats_html = stats_resp.get_data(as_text=True)
+check(stats_resp.status_code == 200 and all(k in stats_html for k in ("誰最常寄給你", "你平均多久回信", "哪個時段最忙", "誰最常在等你")),
+      "/stats/ 回應 200 並含四個統計區塊")
+
+# 固定假資料手算：
+# - 基準時間 t0 = 2026-12-15 10:00（週二，weekday=1，hour=10）
+# - 收到：甲寄 3 封（c1: 10:00, c2: 11:00, c3: 10:20），乙寄 1 封（c4: 12:00）→ 最常寄給你第一名 = ("甲", 3)
+# - 回信間隔：c1 在 11:00 回（1.0h）、c2 在 14:00 回（3.0h）、c3 在 15:20 回（5.0h）→ 中位數 = 3.0 小時
+# - 最忙時段：週二 10 點收到 2 封（c1 10:00、c3 10:20），其餘時段 ≤ 1 封 → 「你最忙的是週二上午 10 點到 11 點」
+t0 = datetime(2026, 12, 15, 10, 0)
+fixed_recs = [
+    dict(time=t0, sent=False, cid="c1", name="甲", addr="a@x"),
+    dict(time=t0 + timedelta(hours=1), sent=True, cid="c1", name="我", addr=""),
+    dict(time=t0 + timedelta(hours=1), sent=False, cid="c2", name="甲", addr="a@x"),
+    dict(time=t0 + timedelta(hours=4), sent=True, cid="c2", name="我", addr=""),
+    dict(time=t0 + timedelta(minutes=20), sent=False, cid="c3", name="甲", addr="a@x"),
+    dict(time=t0 + timedelta(hours=5, minutes=20), sent=True, cid="c3", name="我", addr=""),
+    dict(time=t0 + timedelta(hours=2), sent=False, cid="c4", name="乙", addr="b@x"),
+]
+check(stats_tool.top_senders(fixed_recs)[0] == ("甲", 3), "固定假資料最常寄給你第一名與手算一致（甲 3 封）")
+check(stats_tool.reply_stats(stats_tool.reply_gaps(fixed_recs))["median"] == 3.0,
+      "固定假資料回信間隔中位數與手算一致（3.0 小時）")
+check(stats_tool.busiest_sentence(stats_tool.heatmap(fixed_recs)) == "你最忙的是週二上午 10 點到 11 點",
+      "固定假資料最忙時段與手算一致（週二上午 10 點到 11 點）")
 
 tmp.cleanup()
 print(f"總計 {len(failures)} 項失敗" if failures else "全部通過")

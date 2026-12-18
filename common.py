@@ -88,6 +88,28 @@ def smtp(ae):
         return ""
 
 
+def norm_name(name):
+    """顯示名稱比對用：去掉括號裡的部門、前後空白，英文轉小寫"""
+    return re.sub(r"[（(][^）)]*[）)]", "", name or "").strip().lower()
+
+
+def sender_smtp(it):
+    """寄件者 SMTP 位址；拿不到回空字串"""
+    try:
+        s = getattr(it, "Sender", None)
+        if s is not None:
+            addr = smtp(s)
+            if addr:
+                return addr
+    except Exception:
+        pass
+    try:
+        addr = str(getattr(it, "SenderEmailAddress", "") or "").lower()
+        return addr if "@" in addr else ""
+    except Exception:
+        return ""
+
+
 def naive(t):
     return t.replace(tzinfo=None)
 

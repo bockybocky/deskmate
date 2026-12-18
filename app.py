@@ -24,7 +24,7 @@ site.addsitedir(os.path.join(HERE, "lib"))
 from flask import Flask, render_template_string
 
 APP_NAME = "Deskmate"   # 網頁名稱，想換名字改這裡就好
-VERSION = "1.3"         # 顯示在左上角，帶進公司時一眼看得出是哪一版
+VERSION = "1.4"         # 顯示在左上角，帶進公司時一眼看得出是哪一版
 HOST = "127.0.0.1"   # 只讓這台電腦自己連，別人連不進來
 PORT = 8765
 
@@ -39,6 +39,7 @@ TOOLS = [
     ("/calendar", "今天的行程", "今天和明天的會議，附上相關的信", "calendar_tool", "bp"),
     ("/attach", "附件中心", "最近收到的附件，可以搜尋、打開、存檔", "attach_tool", "bp"),
     ("/weekly", "本週工作摘要", "這週的信依工作串整理，可以複製去寫週報", "weekly_tool", "bp"),
+    ("/stats", "溝通統計", "最近誰最常寄信給你、你多久回信、哪個時段最忙", "stats_tool", "bp"),
     ("/notes", "便利貼", "六種顏色的便利貼，直接在紙上打字、拖曳換位置", "notes_tool", "bp"),
 ]
 
@@ -93,7 +94,7 @@ HOME = """<h2>{{ today }}　每日總覽</h2>
 </div>
 <p class="why">數字是用各頁的預設設定算的。點進去可以看細節、調設定。</p>
 <form method="post" action="/mail/clear-cache" style="margin-top:18px"><button class="why" style="border:0;background:none;text-decoration:underline">清除本機快取</button></form>"""
-CALM = {"/calendar", "/attach", "/weekly"}   # 這些頁的數字只是資訊，不標紅
+CALM = {"/calendar", "/attach", "/weekly", "/stats"}   # 這些頁的數字只是資訊，不標紅
 
 app = Flask(__name__)
 LOADED = []   # (網址, 名稱, 說明)
