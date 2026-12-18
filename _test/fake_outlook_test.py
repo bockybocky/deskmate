@@ -1,0 +1,161 @@
+# -*- coding: utf-8 -*-
+"""不連 Outlook 的 v1.3 端對端驗收。"""
+import os
+import sys
+import tempfile
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "lib"))
+
+
+class O:
+    def __init__(self, **values):
+        self.__dict__.update(values)
+
+
+class Items:
+    def __init__(self, values=()):
+        self.values = list(values)
+        self.IncludeRecurrences = False
+
+    def __iter__(self):
+        return iter(self.values)
+
+    def Sort(self, field, descending=True):
+        name = field.strip("[]")
+        self.values.sort(key=lambda x: getattr(x, name, datetime.min), reverse=bool(descending))
+
+    def Restrict(self, _query):
+        return self
+
+
+class Recipients(Items):
+    @property
+    def Count(self):
+        return len(self.values)
+
+    def Item(self, index):
+        return self.values[index - 1]
+
+
+def recipient(address="me@example.test", typ=1):
+    return O(Type=typ, AddressEntry=O(Type="SMTP", Address=address))
+
+
+def message(eid, subject, body, sender, cid, received=None, sent=None, to="me@example.test"):
+    now = received or sent
+    return O(Class=43, ReceivedTime=received or now, SentOn=sent or now, Subject=subject,
+             Body=body, SenderName=sender, To=to, EntryID=eid, ConversationID=cid,
+             Recipients=Recipients([recipient()]), FlagStatus=0, UnRead=True,
+             PropertyAccessor=O(GetProperty=lambda _name: 0), Attachments=Items())
+
+
+now = datetime.now()
+inbox = [
+    message("A1", "RE: 專案甲", "請再確認最後版本", "王小明", "thread-a", received=now),
+    message("B1", "專案乙", "請確認需求", "李小華", "thread-b", received=now - timedelta(hours=4)),
+    message("C1", "系統通知", "此信件為系統自動產生，請勿回覆", "系統", "noise", received=now - timedelta(hours=1)),
+    message("D1", "待辦測試", "請確認這個項目", "某人", "mail-only", received=now - timedelta(minutes=20)),
+]
+sent = [
+    message("A2", "RE: 專案甲", "已提供第一版", "我", "thread-a", sent=now - timedelta(days=2), to="王小明"),
+    message("A3", "專案甲", "先提供草稿", "我", "thread-a", sent=now - timedelta(days=3), to="王小明"),
+    message("B2", "RE: 專案乙", "收到，稍後處理", "我", "thread-b", sent=now - timedelta(hours=2), to="李小華"),
+]
+
+
+class Namespace:
+    CurrentUser = O(AddressEntry=O(Type="SMTP", Address="me@example.test"))
+
+    def __init__(self):
+        self.folders = {6: O(Items=Items(inbox)), 5: O(Items=Items(sent)), 9: O(Items=Items())}
+
+    def GetDefaultFolder(self, number):
+        return self.folders[number]
+
+    def GetItemFromID(self, eid):
+        return next(x for x in inbox + sent if x.EntryID == eid)
+
+
+ns = Namespace()
+
+
+@contextmanager
+def fake_outlook():
+    yield ns
+
+
+import common
+
+tmp = tempfile.TemporaryDirectory()
+common.DATA_FILE = os.path.join(tmp.name, "deskmate_data.json")
+common.outlook = fake_outlook
+
+import app
+import attach_tool
+import calendar_tool
+import invite_tool
+import mail_tool
+import sent_tool
+import threads_tool
+import weekly_tool
+
+for module in (attach_tool, calendar_tool, invite_tool, mail_tool, sent_tool, threads_tool, weekly_tool):
+    module.outlook = fake_outlook
+
+client = app.app.test_client()
+failures = []
+
+
+def check(condition, label):
+    print(("通過" if condition else "失敗") + "：" + label)
+    if not condition:
+        failures.append(label)
+
+
+for view in ("list", "timeline"):
+    response = client.get(f"/threads/?view={view}")
+    text = response.get_data(as_text=True)
+    check(response.status_code == 200, f"議題討論串 {view} 回應 200")
+    check("專案甲" in text and "專案乙" in text, f"{view} 顯示兩個往來串")
+    check("此信件為系統自動產生" not in text, f"{view} 預設排除系統通知信")
+
+groups = {row["subject"]: row for row in threads_tool.collect()}
+check(groups["專案甲"]["ball"] == "等我回", "收→寄→收為等我回")
+check(groups["專案乙"]["ball"] == "等對方", "收→寄為等對方")
+check("此信件為系統自動產生" in client.get("/threads/?configured=1&view=list").get_data(as_text=True),
+      "取消不列系統通知後會顯示通知信")
+
+response = client.get("/mail/")
+check(response.status_code == 200 and "某人" in response.get_data(as_text=True), "待處理信件初始顯示某人")
+# 網頁裡的換行正則要原樣送出；寫成真的換行，瀏覽器腳本整段失效、儲存按鈕沒反應
+check(r"split(/\r?\n/)" in response.get_data(as_text=True), "篩選設定腳本的換行正則沒被拆斷")
+
+cfg = dict(mail_tool.FILTER_DEFAULT)
+cfg.update(threshold=0, sender_excludes=["某人"])
+response = client.post("/mail/filters", json=cfg)
+check(response.status_code == 200, "儲存自訂篩選條件")
+check("待辦測試" not in client.get("/mail/").get_data(as_text=True), "自訂寄件者排除立即生效")
+response = client.post("/mail/filters", json={"reset": True})
+check(response.status_code == 200 and "某人" in client.get("/mail/").get_data(as_text=True), "恢復預設後寄件者回來")
+
+bad = dict(mail_tool.FILTER_DEFAULT)
+bad["days"] = 999
+check(client.post("/mail/filters", json=bad).status_code == 400, "天數 999 回應 400")
+bad = dict(mail_tool.FILTER_DEFAULT)
+bad["noise"] = "不是陣列"
+check(client.post("/mail/filters", json=bad).status_code == 400, "清單不是陣列回應 400")
+check(client.post("/mail/filters", data="not json", content_type="text/plain").status_code == 400, "非 JSON 回應 400")
+
+response = client.get("/")
+check(response.status_code == 200 and "議題討論串" in response.get_data(as_text=True), "首頁顯示議題討論串")
+
+for path in ("/mail/", "/todo/", "/promises/", "/waiting/", "/invites/", "/calendar/", "/attach/", "/weekly/", "/notes/"):
+    check(client.get(path).status_code == 200, f"其他頁面 {path} 回應 200")
+
+tmp.cleanup()
+print(f"總計 {len(failures)} 項失敗" if failures else "全部通過")
+raise SystemExit(1 if failures else 0)

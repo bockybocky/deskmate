@@ -34,6 +34,7 @@ TOOLS = [
     ("/todo", "我的待辦", "自己的待辦清單，信件可以一鍵轉成待辦", "todo_tool", "bp"),
     ("/promises", "我答應的事", "我寄出的信裡答應要做、還沒做完的事", "sent_tool", "promises_bp"),
     ("/waiting", "等別人回覆", "我寄出去的請託或問題，過幾天還沒人回的", "sent_tool", "waiting_bp"),
+    ("/threads", "議題討論串", "把最近收發的信依議題整理，查看球在誰手上", "threads_tool", "bp"),
     ("/invites", "會議邀請", "還沒接受或拒絕、會議還沒開始的邀請", "invite_tool", "bp"),
     ("/calendar", "今天的行程", "今天和明天的會議，附上相關的信", "calendar_tool", "bp"),
     ("/attach", "附件中心", "最近收到的附件，可以搜尋、打開、存檔", "attach_tool", "bp"),
@@ -55,7 +56,7 @@ BASE = """<!doctype html>
  table{border-collapse:collapse;width:100%;font-size:14px}
  th,td{padding:7px 8px;border-bottom:1px solid #eee;text-align:left;vertical-align:top}
  th{background:#fafafa;white-space:nowrap}
- .why{color:#777;font-size:12px}
+ .why{color:#666;font-size:12px}
  .score{font-weight:bold;text-align:right}
  .low{opacity:.5}
  button{cursor:pointer;border:1px solid #bbb;background:#fff;border-radius:4px;padding:3px 8px;font-size:13px}
