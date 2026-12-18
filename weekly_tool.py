@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, render_template_string, request
 
-from common import INBOX, SENT, int_arg, naive, newest_part, outlook
+import cache
+from common import INBOX, SENT, int_arg, naive, outlook
 from mail_tool import NOISE
 
 bp = Blueprint("weekly", __name__)
@@ -22,7 +23,7 @@ def week_range(offset):
 
 
 def is_noise(it):
-    low = ((it.Subject or "") + "\n" + newest_part(it.Body, 1500)).lower()
+    low = ((it.Subject or "") + "\n" + cache.newest(it, 1500)).lower()
     return any(k in low for k in NOISE)
 
 

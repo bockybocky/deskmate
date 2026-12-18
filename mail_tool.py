@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, jsonify, render_template_string, request
 
-from common import (ACT_JS, INBOX, naive, newest_part, open_item, outlook,
+import cache
+from common import (ACT_JS, INBOX, naive, open_item, outlook,
                     read_action, run_action, smtp, data_get, data_set)
 
 bp = Blueprint("mail", __name__)
@@ -48,9 +49,8 @@ DONE_VERBS = {102, 103, 104}   # 已回覆、全部回覆、已轉寄
 PR_LAST_VERB = "http:" + "//schemas" + ".microsoft" + ".com/mapi/proptag/0x10810003"
 
 
-def score(subject, body, cfg=None):
+def score(subject, text, cfg=None):
     """依主旨和最新一段內文打分數，回傳 (分數, 理由清單)"""
-    text = newest_part(body)   # 只看最新一段，不看引用的舊信
     low = (subject or "").lower() + "\n" + text.lower()
     s, why = 0, []
     cfg = cfg or FILTER_DEFAULT
@@ -111,7 +111,7 @@ def list_mail(days, only_unread, cfg=None):
                     verb = it.PropertyAccessor.GetProperty(PR_LAST_VERB)
                 except Exception:
                     verb = 0
-                s, why = score(it.Subject, it.Body, cfg)
+                s, why = score(it.Subject, cache.newest(it), cfg)
                 rows.append(dict(score=s, time=t, sender=it.SenderName or "",
                                  subject=it.Subject or "(無主旨)", unread=bool(it.UnRead),
                                  replied=verb in DONE_VERBS, why=why, id=it.EntryID))
@@ -218,6 +218,14 @@ def index():
     shown = rows if cfg["show_low"] else [r for r in rows if r["score"] >= cfg["threshold"]]
     body = render_template_string(PAGE, cfg=cfg, saved=saved, rows=rows, shown=shown, hits=hits, error=error) + ACT_JS
     return current_app.config["PAGE"]("待處理信件", body, "/mail")
+
+
+@bp.post("/clear-cache")
+def clear_cache():
+    ok = cache.clear()
+    body = ('<div class="card">本機快取已清除。回到各頁時會重新讀取信件內文。</div>' if ok else
+            '<div class="card err">快取目前無法清除；各頁仍可直接讀取 Outlook。</div>')
+    return current_app.config["PAGE"]("清除本機快取", body, "/")
 
 
 @bp.route("/action", methods=["POST"])

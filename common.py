@@ -7,16 +7,60 @@ from contextlib import contextmanager
 
 from flask import jsonify, request
 
-# 引用舊信的分界線（之後的內容不看）
-QUOTE_CUT = re.compile(r"(\n-+ ?original message|\n寄件者:|\n寄件者：|\nfrom:|\n發件人:|\n從:)", re.I)
+# 引用舊信的分界線（之後的內容不看）。逐行規則比較容易涵蓋 Outlook/Gmail 的不同語系。
+QUOTE_HEADER = re.compile(r"^\s*(寄件者|from|發件人|從)\s*[:：]", re.I)
+ORIGINAL_LINE = re.compile(r"^\s*[-─—]*\s*(原始郵件|original message)\s*[-─—]*\s*$", re.I)
+WROTE_LINE = re.compile(r"^\s*(?:on\s+.+\s+wrote:|於\s*.+\s*寫道[：:]|.+\s+在\s+.+\s+寫道[：:])\s*$", re.I)
+MOBILE_SIGNATURE = re.compile(r"^\s*(?:sent from (?:my )?iphone|從我的\s*iphone\s*傳送|sent from outlook for)\b", re.I)
+SIGN_OFFS = {"best regards", "regards", "thanks", "thank you", "敬祝", "順頌", "此致", "祝 順心", "br,"}
 
 # Outlook 資料夾編號
 INBOX, SENT, CALENDAR = 6, 5, 9
 
 
-def newest_part(body, limit=3000):
-    """只取最新一段內文，不看下面引用的舊信"""
-    return QUOTE_CUT.split(body or "")[0][:limit]
+def newest_part(body, limit=3000, strip_signature=True):
+    """只取最新正文；去掉引用舊信，以及可辨識的結尾簽名檔。"""
+    original = (body or "").replace("\r\n", "\n").replace("\r", "\n")
+    lines = original.split("\n")
+    cut = len(lines)
+    quoted_run = 0
+    for i, line in enumerate(lines):
+        if ORIGINAL_LINE.match(line) or QUOTE_HEADER.match(line) or WROTE_LINE.match(line) or MOBILE_SIGNATURE.match(line):
+            cut = i
+            break
+        if re.fullmatch(r"\s*[_=]{20,}\s*", line) and i + 1 < len(lines) and QUOTE_HEADER.match(lines[i + 1]):
+            cut = i
+            break
+        if re.match(r"^\s*>", line):
+            quoted_run += 1
+            if quoted_run == 2:
+                cut = i - 1
+                break
+        else:
+            quoted_run = 0
+        # Gmail 有時把 "On ..." 與 "wrote:" 拆成兩行。
+        if re.match(r"^\s*on\s+.+", line, re.I) and i + 1 < len(lines) and re.search(r"\bwrote:\s*$", lines[i + 1], re.I):
+            cut = i
+            break
+
+    kept = lines[:cut]
+    if strip_signature:
+        for i, line in enumerate(kept):
+            trimmed = line.strip()
+            if trimmed in ("--", "-- "):
+                kept = kept[:i]
+                break
+            # 「Best regards,」「謝謝！」這類結尾常帶標點，比對前先去掉
+            if len(trimmed) <= 20 and trimmed.lower().rstrip(",，.。!！:：") in SIGN_OFFS | {"br"}:
+                tail = kept[i + 1:]
+                if len(tail) <= 8 and all(len(x.strip()) <= 60 for x in tail):
+                    kept = kept[:i]
+                    break
+    result = "\n".join(kept).strip()
+    if not result:
+        # 整封都是引用或簽名時仍給呼叫端一點內容，避免顯示空白。
+        result = original.strip().split("\n", 1)[0].strip()
+    return result[:limit]
 
 
 @contextmanager
@@ -55,6 +99,7 @@ def open_item(entry_id):
 
 # ---------- 自己記的「已處理」清單（存在 app.py 旁邊的 deskmate_data.json） ----------
 DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "deskmate_data.json")
+CACHE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "deskmate_cache.sqlite")
 
 
 def _load():

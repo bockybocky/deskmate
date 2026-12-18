@@ -47,7 +47,7 @@ BASE = """<!doctype html>
 <title>{{ title }} · {{ app_name }}</title>
 <style>
  body{font-family:"Microsoft JhengHei",system-ui,sans-serif;margin:0;background:#f5f6f8;color:#222}
- nav{background:#2b3a55;padding:10px 20px;display:flex;gap:18px;align-items:center}
+ nav{background:#2b3a55;padding:10px 20px;display:flex;gap:18px;row-gap:8px;align-items:center;flex-wrap:wrap}
  nav a{color:#dfe6f3;text-decoration:none;font-size:15px}
  nav a.on,nav a:hover{color:#fff;font-weight:bold}
  nav .brand{color:#fff;font-weight:bold;margin-right:12px}
@@ -89,7 +89,8 @@ HOME = """<h2>{{ today }}　每日總覽</h2>
  </a>
 {% endfor %}
 </div>
-<p class="why">數字是用各頁的預設設定算的。點進去可以看細節、調設定。</p>"""
+<p class="why">數字是用各頁的預設設定算的。點進去可以看細節、調設定。</p>
+<form method="post" action="/mail/clear-cache" style="margin-top:18px"><button class="why" style="border:0;background:none;text-decoration:underline">清除本機快取</button></form>"""
 CALM = {"/calendar", "/attach", "/weekly"}   # 這些頁的數字只是資訊，不標紅
 
 app = Flask(__name__)

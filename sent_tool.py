@@ -9,8 +9,9 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, jsonify, render_template_string
 
+import cache
 from common import (ACT_JS, INBOX, SENT, done_ids, int_arg, mark_done, naive,
-                    newest_part, open_item, outlook, read_action, run_action)
+                    open_item, outlook, read_action, run_action)
 from mail_tool import score
 
 # ---------- 承諾的說法（可以自己加） ----------
@@ -26,10 +27,10 @@ POLITE = re.compile(r"(會再跟您確認一下是否|謝謝|thank you|thanks)",
 SENT_CUT = re.compile(r"[。！？!?\n]|\.\s")
 
 
-def promise_lines(body):
+def promise_lines(text):
     """找出最新一段內文裡含承諾的句子"""
     out = []
-    for sent in SENT_CUT.split(newest_part(body)):
+    for sent in SENT_CUT.split(text):
         sent = sent.strip()
         if 4 <= len(sent) <= 200 and PROMISE.search(sent) and not POLITE.fullmatch(sent):
             out.append(sent)
@@ -92,7 +93,7 @@ def list_promises(days):
     with outlook() as ns:
         for it, t in scan_sent(ns, days):   # 新的在前
             cid = getattr(it, "ConversationID", "") or it.EntryID
-            lines = promise_lines(it.Body)
+            lines = promise_lines(cache.newest(it))
             if lines and it.EntryID not in done:
                 rows.append(dict(time=t, to=to_names(it), subject=it.Subject or "(無主旨)",
                                  lines=lines, id=it.EntryID,
@@ -187,7 +188,7 @@ def list_waiting(days, wait, threshold):
                 continue
             if replies.get(cid) and replies[cid] > t:   # 之後有收到同一串的信
                 continue
-            s, why = score(it.Subject, it.Body)
+            s, why = score(it.Subject, cache.newest(it))
             if s < threshold:
                 continue
             rows.append(dict(time=t, days=(now - t).days, to=to_names(it),

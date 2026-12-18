@@ -16,6 +16,18 @@ class O:
         self.__dict__.update(values)
 
 
+class Message(O):
+    def __init__(self, body, **values):
+        super().__init__(**values)
+        self._body = body
+        self.body_reads = 0
+
+    @property
+    def Body(self):
+        self.body_reads += 1
+        return self._body
+
+
 class Items:
     def __init__(self, values=()):
         self.values = list(values)
@@ -47,10 +59,10 @@ def recipient(address="me@example.test", typ=1):
 
 def message(eid, subject, body, sender, cid, received=None, sent=None, to="me@example.test"):
     now = received or sent
-    return O(Class=43, ReceivedTime=received or now, SentOn=sent or now, Subject=subject,
-             Body=body, SenderName=sender, To=to, EntryID=eid, ConversationID=cid,
-             Recipients=Recipients([recipient()]), FlagStatus=0, UnRead=True,
-             PropertyAccessor=O(GetProperty=lambda _name: 0), Attachments=Items())
+    return Message(body, Class=43, ReceivedTime=received or now, SentOn=sent or now, Subject=subject,
+                   SenderName=sender, To=to, EntryID=eid, ConversationID=cid,
+                   LastModificationTime=now, Recipients=Recipients([recipient()]), FlagStatus=0, UnRead=True,
+                   PropertyAccessor=O(GetProperty=lambda _name: 0), Attachments=Items())
 
 
 now = datetime.now()
@@ -58,7 +70,7 @@ inbox = [
     message("A1", "RE: 專案甲", "請再確認最後版本", "王小明", "thread-a", received=now),
     message("B1", "專案乙", "請確認需求", "李小華", "thread-b", received=now - timedelta(hours=4)),
     message("C1", "系統通知", "此信件為系統自動產生，請勿回覆", "系統", "noise", received=now - timedelta(hours=1)),
-    message("D1", "待辦測試", "請確認這個項目", "某人", "mail-only", received=now - timedelta(minutes=20)),
+    message("D1", "待辦測試", "請確認這個項目\n-----原始郵件-----\n請確認引用裡的字", "某人", "mail-only", received=now - timedelta(minutes=20)),
 ]
 sent = [
     message("A2", "RE: 專案甲", "已提供第一版", "我", "thread-a", sent=now - timedelta(days=2), to="王小明"),
@@ -92,6 +104,7 @@ import common
 
 tmp = tempfile.TemporaryDirectory()
 common.DATA_FILE = os.path.join(tmp.name, "deskmate_data.json")
+common.CACHE_FILE = os.path.join(tmp.name, "deskmate_cache.sqlite")
 common.outlook = fake_outlook
 
 import app
@@ -155,6 +168,36 @@ check(response.status_code == 200 and "議題討論串" in response.get_data(as_
 
 for path in ("/mail/", "/todo/", "/promises/", "/waiting/", "/invites/", "/calendar/", "/attach/", "/weekly/", "/notes/"):
     check(client.get(path).status_code == 200, f"其他頁面 {path} 回應 200")
+
+# 快取驗收：第一輪填入快取，第二輪完全不碰 Body。
+import cache
+cache.clear()
+for item in inbox + sent:
+    item.body_reads = 0
+for path in ("/", "/mail/", "/threads/"):
+    check(client.get(path).status_code == 200, f"快取第一輪 {path} 回應 200")
+first_reads = sum(item.body_reads for item in inbox + sent)
+for path in ("/", "/mail/", "/threads/"):
+    check(client.get(path).status_code == 200, f"快取第二輪 {path} 回應 200")
+check(sum(item.body_reads for item in inbox + sent) == first_reads, "第二輪三頁的 Body 讀取次數增加 0")
+
+target = inbox[-1]
+before = sum(item.body_reads for item in inbox + sent)
+target.LastModificationTime = now + timedelta(seconds=1)
+check(client.get("/mail/").status_code == 200, "修改時間後待處理信件回應 200")
+check(sum(item.body_reads for item in inbox + sent) == before + 1, "只有修改時間改變的信多讀 1 次 Body")
+
+mail_text = client.get("/mail/?show_low=1").get_data(as_text=True)
+check("引用裡的字" not in mail_text, "待處理判斷理由不含原始郵件引用文字")
+
+check(client.post("/mail/clear-cache").status_code == 200, "清除本機快取 POST 回應 200")
+before = sum(item.body_reads for item in inbox + sent)
+client.get("/mail/")
+check(sum(item.body_reads for item in inbox + sent) > before, "清除快取後 Body 會被重讀")
+
+common.CACHE_FILE = tmp.name  # 已存在的資料夾不能當 sqlite 檔案。
+for path in ("/", "/mail/", "/threads/"):
+    check(client.get(path).status_code == 200, f"快取路徑不可寫時 {path} 仍回應 200")
 
 tmp.cleanup()
 print(f"總計 {len(failures)} 項失敗" if failures else "全部通過")

@@ -5,7 +5,8 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, jsonify, render_template_string, request, url_for
 
-from common import ACT_JS, INBOX, SENT, int_arg, naive, newest_part, open_item, outlook, read_action, run_action
+import cache
+from common import ACT_JS, INBOX, SENT, int_arg, naive, open_item, outlook, read_action, run_action
 from weekly_tool import PREFIX, is_noise
 
 bp = Blueprint("threads", __name__)
@@ -35,7 +36,7 @@ def collect(days=14, skip_noise=True):
                     g["messages"].append(dict(time=t, direction="寄出" if sent else "收到",
                         sender=("我" if sent else (it.SenderName or "")), recipient=(it.To or "") if sent else "",
                         subject=it.Subject or "(無主旨)", id=it.EntryID,
-                        snippet=" ".join(newest_part(it.Body, 120).split())))
+                        snippet=" ".join(cache.newest(it, 120).split())))
                 except Exception:
                     continue
     rows = []
