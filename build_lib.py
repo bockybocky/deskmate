@@ -9,6 +9,7 @@
 再打包成 Deskmate.zip。公司那邊解壓縮就能用，不必 pip install。
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,7 +32,10 @@ def main():
                                os.path.join(HERE, "requirements.txt"),
                                "--python-version", ver, "--only-binary=:all:",
                                "--platform", "win_amd64", "-d", whl])
-        os.makedirs(lib, exist_ok=True)
+        # 先清空：舊版留下的套件（例如 v1.0 的 pywin32）不清掉會一起被包進去
+        if os.path.isdir(lib):
+            shutil.rmtree(lib)
+        os.makedirs(lib)
         for f in os.listdir(whl):
             zipfile.ZipFile(os.path.join(whl, f)).extractall(lib)
     for d, ds, fs in os.walk(lib):
