@@ -62,7 +62,7 @@ PAGE = """
  <td>{{ r.subject }}<div class="why">{{ r.received.strftime('%m/%d') }} 收到</div></td>
  <td>{{ r.organizer }}</td>
  <td>{{ r.where }}</td>
- <td><button onclick="act(u,'open','{{ r.id }}')">開啟</button></td>
+ <td><button onclick="act(u,'open','{{ r.id }}')">開啟</button><button data-id="{{ r.id }}" data-source="會議" data-due="{{ r.start.date().isoformat() }}" data-time="{{ r.start.strftime('%H:%M') }}" data-title="{{ r.subject }}：" onclick="toTodo(this)">轉成待辦</button></td>
 </tr>
 {% else %}<tr><td colspan="5">沒有還沒回的邀請 🎉</td></tr>{% endfor %}
 </table>

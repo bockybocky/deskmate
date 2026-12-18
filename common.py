@@ -173,11 +173,58 @@ async function toTodo(btn){
   const due = btn.dataset.due || prompt('到期日（例如 12/20，可以留空）', '');
   if(due === null) return;
   const res = await fetch('/todo/add', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({title: btn.dataset.title, due: due, time: btn.dataset.time || '', entry_id: btn.dataset.id})});
+      body: JSON.stringify({title: btn.dataset.title, due: due, time: btn.dataset.time || '', entry_id: btn.dataset.id, source: btn.dataset.source || '信件'})});
   let j = {}; try { j = await res.json(); } catch(e) { j = {ok:false, error:res.status}; }
   if(!j.ok){ alert('沒成功：' + j.error); return; }
   btn.textContent = '已加待辦'; btn.disabled = true;
 }
+// 選取範圍所在那封信的 EntryID：往上找帶 data-id 或 id="row-..." 的元素；找不到回空字串
+function selectionEntryId(node){
+  let el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+  while(el && el !== document.body){
+    if(el.dataset && el.dataset.id && el.tagName !== 'BUTTON'){ return el.dataset.id; }
+    if(el.id && el.id.indexOf('row-') === 0){
+      const b = el.querySelector('[data-id]');
+      return b ? b.dataset.id : el.id.slice(4);
+    }
+    el = el.parentElement;
+  }
+  return '';
+}
+// 直接用目前選取的文字建待辦；期限由後端 find_deadline(標題, 信的時間) 算
+async function selectionToTodo(){
+  const s = window.getSelection(), text = (s && s.toString() || '').trim();
+  if(!text || !s.rangeCount){ return false; }
+  const eid = selectionEntryId(s.getRangeAt(0).commonAncestorContainer);
+  const res = await fetch('/todo/add', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({title: text.slice(0, 300), entry_id: eid, source: '信件'})});
+  let j = {}; try { j = await res.json(); } catch(e) { j = {ok:false, error:res.status}; }
+  if(!j.ok){ alert('沒成功：' + j.error); return false; }
+  alert('已加入待辦' + (j.due ? '（期限 ' + j.due + '）' : ''));
+  return true;
+}
+function installSelectionTodo(root){
+  const host = root || document; let pop = null;
+  function show(){
+    const s = window.getSelection(), text = (s && s.toString() || '').trim();
+    if(pop){ pop.remove(); pop = null; }
+    if(!text || !s.rangeCount){ return; }
+    pop = document.createElement('button'); pop.type = 'button'; pop.textContent = '轉成待辦'; pop.style.cssText = 'position:fixed;z-index:20';
+    const r = s.getRangeAt(0).getBoundingClientRect(); pop.style.left = Math.max(4, r.left) + 'px'; pop.style.top = Math.max(4, r.bottom + 4) + 'px';
+    pop.addEventListener('mousedown', e => { e.preventDefault(); });
+    pop.addEventListener('click', () => { const p = pop; pop = null; selectionToTodo(); if(p){ p.remove(); } });
+    document.body.append(pop);
+  }
+  host.addEventListener('mouseup', e => { if(pop && e.target === pop){ return; } show(); });
+  host.addEventListener('keydown', e => {
+    if(e.altKey && (e.key || '').toLowerCase() === 't'){
+      const s = window.getSelection();
+      if(!s || !(s.toString() || '').trim()){ return; }
+      e.preventDefault(); if(pop){ pop.remove(); pop = null; } selectionToTodo();
+    }
+  });
+}
+installSelectionTodo(document);
 // 待辦提醒：每 60 秒問一次 /todo/due；標題用 textContent 放進去，不拼 HTML
 async function deskmateRemind(id, kind, bar){
   await fetch('/todo/remind', {method:'POST', headers:{'Content-Type':'application/json'},

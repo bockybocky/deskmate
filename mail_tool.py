@@ -9,6 +9,7 @@ from flask import Blueprint, current_app, jsonify, render_template_string, reque
 import cache
 from common import (ACT_JS, INBOX, naive, open_item, outlook,
                     read_action, run_action, smtp, data_get, data_set)
+from deadline import find_deadline
 
 bp = Blueprint("mail", __name__)
 
@@ -111,13 +112,20 @@ def list_mail(days, only_unread, cfg=None):
                     verb = it.PropertyAccessor.GetProperty(PR_LAST_VERB)
                 except Exception:
                     verb = 0
-                s, why = score(it.Subject, cache.newest(it), cfg)
+                body = cache.newest(it)
+                s, why = score(it.Subject, body, cfg)
+                due = find_deadline((it.Subject or '') + "\n" + body, t)
                 rows.append(dict(score=s, time=t, sender=it.SenderName or "",
                                  subject=it.Subject or "(無主旨)", unread=bool(it.UnRead),
-                                 replied=verb in DONE_VERBS, why=why, id=it.EntryID))
+                                   replied=verb in DONE_VERBS, why=why, id=it.EntryID, due=due, body=body))
             except Exception:
                 continue   # 單封讀不到就跳過，不要整頁壞掉
-    rows.sort(key=lambda x: (-x["score"], x["time"]))
+    today = datetime.now().date()
+    def rank(x):
+        if not x["due"]: return (4, -x["score"], x["time"])
+        d = x["due"]["date"]
+        return (0 if d < today else 1 if d == today else 2 if d == today + timedelta(days=1) else 3, d, x["time"])
+    rows.sort(key=rank)
     return rows
 
 
@@ -158,18 +166,20 @@ PAGE = """
 <div class="card">
 <h3>要處理 {{ hits }} 封　<span class="why">（共檢查 {{ rows|length }} 封只寄給你、還沒標完成的信）</span></h3>
 <table>
-<tr><th></th><th>分數</th><th>時間</th><th>寄件者</th><th>主旨／判斷理由</th><th></th></tr>
+<tr><th></th><th>分數</th><th>時間</th><th>寄件者</th><th>主旨／判斷理由</th><th>期限</th><th></th></tr>
 {% for r in shown %}
-<tr id="r{{ loop.index }}" class="{{ 'low' if r.score < cfg.threshold }}">
+<tr id="row-{{ r.id[:16] }}" class="{{ 'low' if r.score < cfg.threshold }} {{ 'err' if r.due and r.due.date < today }}">
  <td title="{{ '未讀' if r.unread else ('已回覆但還沒標完成' if r.replied else '') }}">{{ '●' if r.unread else ('↩' if r.replied else '') }}</td>
  <td class="score">{{ r.score }}</td>
  <td style="white-space:nowrap">{{ r.time.strftime('%m/%d %H:%M') }}</td>
  <td>{{ r.sender }}</td>
  <td>{{ r.subject }}<div class="why">{{ r.why|join(' / ') }}</div></td>
+ <td><details><summary>看內文</summary><pre class="mail-body">{{ r.body }}</pre></details></td>
+ <td class="{{ 'err' if r.due and r.due.date < today }}">{% if r.due %}{{ r.due.date.strftime('%Y/%m/%d') }}{% if r.due.time %} {{ r.due.time.strftime('%H:%M') }}{% endif %}{% if r.due.date < today %}（已逾期）{% endif %}{% else %}—{% endif %}</td>
  <td style="white-space:nowrap">
   <button onclick="act(u,'open','{{ r.id }}')">開啟</button>
-  <button onclick="act(u,'done','{{ r.id }}','r{{ loop.index }}')">標完成</button>
-  <button data-id="{{ r.id }}" data-title="{{ r.subject }}" onclick="toTodo(this)">轉成待辦</button>
+  <button onclick="act(u,'done','{{ r.id }}','row-{{ r.id[:16] }}')">標完成</button>
+  <button data-id="{{ r.id }}" data-title="{{ r.subject }}" {% if r.due %}data-due="{{ r.due.date.isoformat() }}"{% if r.due.time %} data-time="{{ r.due.time.strftime('%H:%M') }}"{% endif %}{% endif %} onclick="toTodo(this)">轉成待辦</button>
  </td>
 </tr>
 {% else %}
@@ -216,7 +226,7 @@ def index():
         error = repr(e)
     hits = sum(1 for r in rows if r["score"] >= cfg["threshold"])
     shown = rows if cfg["show_low"] else [r for r in rows if r["score"] >= cfg["threshold"]]
-    body = render_template_string(PAGE, cfg=cfg, saved=saved, rows=rows, shown=shown, hits=hits, error=error) + ACT_JS
+    body = render_template_string(PAGE, cfg=cfg, saved=saved, rows=rows, shown=shown, hits=hits, error=error, today=datetime.now().date()) + ACT_JS
     return current_app.config["PAGE"]("待處理信件", body, "/mail")
 
 

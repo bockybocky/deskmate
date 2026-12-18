@@ -13,6 +13,7 @@ import cache
 from common import (ACT_JS, INBOX, SENT, done_ids, int_arg, mark_done, naive,
                     open_item, outlook, read_action, run_action)
 from mail_tool import score
+from deadline import find_deadline
 
 # ---------- 承諾的說法（可以自己加） ----------
 PROMISE = re.compile(
@@ -93,11 +94,13 @@ def list_promises(days):
     with outlook() as ns:
         for it, t in scan_sent(ns, days):   # 新的在前
             cid = getattr(it, "ConversationID", "") or it.EntryID
-            lines = promise_lines(cache.newest(it))
+            body = cache.newest(it)
+            lines = promise_lines(body)
+            due = find_deadline("\n".join(lines) if lines else body, t)
             if lines and it.EntryID not in done:
                 rows.append(dict(time=t, to=to_names(it), subject=it.Subject or "(無主旨)",
                                  lines=lines, id=it.EntryID,
-                                 followed=cid in later_sent))   # 之後同一串又寄過信
+                                   followed=cid in later_sent, due=due, body=body))   # 之後同一串又寄過信
             later_sent.setdefault(cid, t)
     rows.sort(key=lambda x: x["time"])   # 舊的在前，越早答應的越該先做
     return rows
@@ -112,17 +115,19 @@ P_PAGE = """
 <div class="card">
 <h3>你答應過、還沒標完成的有 {{ rows|length }} 件</h3>
 <table>
-<tr><th>寄出時間</th><th>寄給</th><th>主旨／你寫的承諾</th><th></th></tr>
+<tr><th>寄出時間</th><th>寄給</th><th>主旨／你寫的承諾</th><th>期限</th><th></th></tr>
 {% for r in rows %}
-<tr id="p{{ loop.index }}">
+<tr id="row-{{ r.id[:16] }}" class="{{ 'err' if r.due and r.due.date < today }}">
  <td style="white-space:nowrap">{{ r.time.strftime('%m/%d %H:%M') }}</td>
  <td>{{ r.to }}</td>
  <td>{{ r.subject }}{% if r.followed %} <span class="why">↪ 之後同一串有再寄信</span>{% endif %}
    {% for l in r.lines %}<div class="why">「{{ l }}」</div>{% endfor %}</td>
+ <td><details><summary>看內文</summary><pre>{{ r.body }}</pre></details></td>
+ <td>{% if r.due %}{{ r.due.date.strftime('%Y/%m/%d') }}{% if r.due.time %} {{ r.due.time.strftime('%H:%M') }}{% endif %}{% else %}—{% endif %}</td>
  <td style="white-space:nowrap">
   <button onclick="act(u,'open','{{ r.id }}')">開啟</button>
-  <button onclick="act(u,'done','{{ r.id }}','p{{ loop.index }}')">做完了</button>
-  <button data-id="{{ r.id }}" data-title="{{ r.lines[0] }}（{{ r.to }}）" onclick="toTodo(this)">轉成待辦</button>
+  <button onclick="act(u,'done','{{ r.id }}','row-{{ r.id[:16] }}')">做完了</button>
+  <button data-id="{{ r.id }}" data-source="信件" data-due="{{ r.due.date.isoformat() if r.due else '' }}" data-time="{{ r.due.time.strftime('%H:%M') if r.due and r.due.time else '' }}" data-title="{{ r.lines[0] }}（{{ r.to }}）" onclick="toTodo(this)">轉成待辦</button>
  </td>
 </tr>
 {% else %}<tr><td colspan="4">沒有找到還沒做完的承諾 🎉</td></tr>{% endfor %}
@@ -141,7 +146,7 @@ def promises_index():
         rows = list_promises(days)
     except Exception as e:
         error = repr(e)
-    body = render_template_string(P_PAGE, rows=rows, days=days, error=error) + ACT_JS
+    body = render_template_string(P_PAGE, rows=rows, days=days, error=error, today=datetime.now().date()) + ACT_JS
     return current_app.config["PAGE"]("我答應的事", body, "/promises")
 
 
@@ -188,11 +193,13 @@ def list_waiting(days, wait, threshold):
                 continue
             if replies.get(cid) and replies[cid] > t:   # 之後有收到同一串的信
                 continue
-            s, why = score(it.Subject, cache.newest(it))
+            body = cache.newest(it)
+            s, why = score(it.Subject, body)
+            due = find_deadline((it.Subject or '') + "\n" + body, t)
             if s < threshold:
                 continue
             rows.append(dict(time=t, days=(now - t).days, to=to_names(it),
-                             subject=it.Subject or "(無主旨)", why=why, id=it.EntryID))
+                             subject=it.Subject or "(無主旨)", why=why, id=it.EntryID, due=due, body=body))
     rows.sort(key=lambda x: x["time"])   # 等最久的在前
     return rows
 
@@ -208,16 +215,19 @@ W_PAGE = """
 <div class="card">
 <h3>在等別人回的有 {{ rows|length }} 封</h3>
 <table>
-<tr><th>寄出時間</th><th>等了</th><th>寄給</th><th>主旨／判斷理由</th><th></th></tr>
+<tr><th>寄出時間</th><th>等了</th><th>寄給</th><th>主旨／判斷理由</th><th>期限</th><th></th></tr>
 {% for r in rows %}
-<tr id="w{{ loop.index }}">
+<tr id="row-{{ r.id[:16] }}" class="{{ 'err' if r.due and r.due.date < today }}">
  <td style="white-space:nowrap">{{ r.time.strftime('%m/%d %H:%M') }}</td>
  <td class="score">{{ r.days }} 天</td>
  <td>{{ r.to }}</td>
  <td>{{ r.subject }}<div class="why">{{ r.why|join(' / ') }}</div></td>
+ <td><details><summary>看內文</summary><pre>{{ r.body }}</pre></details></td>
+ <td>{% if r.due %}{{ r.due.date.strftime('%Y/%m/%d') }}{% if r.due.time %} {{ r.due.time.strftime('%H:%M') }}{% endif %}{% if r.due.date < today %}（已過期限 {{ (today-r.due.date).days }} 天）{% endif %}{% else %}—{% endif %}</td>
  <td style="white-space:nowrap">
   <button onclick="act(u,'open','{{ r.id }}')">開啟</button>
-  <button onclick="act(u,'done','{{ r.id }}','w{{ loop.index }}')">不用追了</button>
+  <button onclick="act(u,'done','{{ r.id }}','row-{{ r.id[:16] }}')">不用追了</button>
+  <button data-id="{{ r.id }}" data-source="信件" data-due="{{ r.due.date.isoformat() if r.due else '' }}" data-time="{{ r.due.time.strftime('%H:%M') if r.due and r.due.time else '' }}" data-title="{{ r.subject }}" onclick="toTodo(this)">轉成待辦</button>
  </td>
 </tr>
 {% else %}<tr><td colspan="5">沒有在等的回覆 🎉</td></tr>{% endfor %}
@@ -238,7 +248,7 @@ def waiting_index():
         rows = list_waiting(**cfg)
     except Exception as e:
         error = repr(e)
-    body = render_template_string(W_PAGE, rows=rows, cfg=cfg, error=error) + ACT_JS
+    body = render_template_string(W_PAGE, rows=rows, cfg=cfg, error=error, today=datetime.now().date()) + ACT_JS
     return current_app.config["PAGE"]("等別人回覆", body, "/waiting")
 
 

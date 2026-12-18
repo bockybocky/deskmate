@@ -71,6 +71,9 @@ inbox = [
     message("B1", "專案乙", "請確認需求", "李小華", "thread-b", received=now - timedelta(hours=4)),
     message("C1", "系統通知", "此信件為系統自動產生，請勿回覆", "系統", "noise", received=now - timedelta(hours=1)),
     message("D1", "待辦測試", "請確認這個項目\n-----原始郵件-----\n請確認引用裡的字", "某人", "mail-only", received=now - timedelta(minutes=20)),
+    # 第二批補件：明天到期與已逾期的信
+    message("DD01", "報價回覆", f"請於 {(now + timedelta(days=1)).month}/{(now + timedelta(days=1)).day} 前回覆", "陳大文", "due-tomorrow", received=now - timedelta(minutes=30)),
+    message("DD02", "合約簽回", f"請於 {(now - timedelta(days=2)).month}/{(now - timedelta(days=2)).day} 前回覆", "林美玉", "due-overdue", received=now - timedelta(days=3)),
 ]
 sent = [
     message("A2", "RE: 專案甲", "已提供第一版", "我", "thread-a", sent=now - timedelta(days=2), to="王小明"),
@@ -197,6 +200,65 @@ check(client.post("/mail/clear-cache").status_code == 200, "清除本機快取 P
 before = sum(item.body_reads for item in inbox + sent)
 client.get("/mail/")
 check(sum(item.body_reads for item in inbox + sent) > before, "清除快取後 Body 會被重讀")
+
+# ---------- 第二批補件 ----------
+import re
+import shutil
+import subprocess
+
+PAGES = ("/", "/mail/", "/promises/", "/waiting/", "/threads/", "/todo/", "/todo/?view=board", "/calendar/", "/invites/")
+SCRIPT_RE = re.compile(r"<script[^>]*>(.*?)</script>", re.S | re.I)
+NODE = shutil.which("node")
+
+
+def node_ok(js):
+    path = os.path.join(tmp.name, "check.js")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(js)
+    p = subprocess.run([NODE, "--check", path], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return p.returncode == 0, p.stderr.strip()[:300]
+
+
+if NODE is None:
+    print("略過：本機沒有 node")
+else:
+    bad_js = "document.querySelectorAll('.todo-col').forEach(c=>{c.ondrop=e=>move(1)})function filterTodos(){}"
+    check(not node_ok(bad_js)[0], "腳本語法檢查會抓到少分號的反例")
+    check(node_ok("function filterTodos(){}")[0], "腳本語法檢查放行正確寫法")
+for path in PAGES:
+    text = client.get(path).get_data(as_text=True)
+    check("\\'" not in text, f"{path} 回應裡找不到反斜線單引號")
+    if NODE is None:
+        continue
+    scripts = SCRIPT_RE.findall(text)
+    errs = [e for e in (node_ok(s) for s in scripts) if not e[0]]
+    check(not errs, f"{path} 共 {len(scripts)} 段腳本通過 node --check" + (f"：{errs[0][1]}" if errs else ""))
+
+tomorrow = (now + timedelta(days=1)).date()
+mail_text = client.get("/mail/?show_low=1").get_data(as_text=True)
+row = re.search(r'<tr id="row-DD01".*?</tr>', mail_text, re.S)
+check(row is not None and tomorrow.strftime("%Y/%m/%d") in row.group(0), "明天到期的信期限欄有日期")
+home = client.get("/").get_data(as_text=True)
+check("今天／明天到期" in home and 'href="/mail/#row-DD01"' in home, "首頁到期條連到 /mail/#row-DD01")
+row = re.search(r'<tr id="row-DD02".*?</tr>', mail_text, re.S)
+check(row is not None and "已逾期" in row.group(0), "期限已過的信標「已逾期」")
+
+import todo_tool
+r = client.post("/todo/add", json={"source": "信件", "entry_id": "DD01", "title": "請在 12/30 前交報告"})
+saved = [t for t in todo_tool.todos() if t["title"] == "請在 12/30 前交報告"]
+check(r.status_code == 200 and saved and saved[-1]["due"].endswith("-12-30") and saved[-1]["entry_id"] == "DD01",
+      "選段轉待辦不帶 due 時後端算出 12/30 且 entry_id 正確")
+todo_page = client.get("/todo/").get_data(as_text=True)
+check("act(m,'open','DD01')" in todo_page, "待辦頁有開回原信的按鈕")
+common_js = client.get("/mail/").get_data(as_text=True)
+check("selectionEntryId" in common_js and "selectionToTodo" in common_js, "選段腳本帶信件編號並由 Alt+T 直接建待辦")
+
+threads_text = client.get("/threads/?view=list").get_data(as_text=True)
+check('id="row-DD01"' in threads_text and 'data-id="DD01"' in threads_text, "討論串展開的信有 row- 錨點")
+m = re.search(r'id="row-DD01".*?</button>', threads_text, re.S)
+check(m is not None and "期限：" + tomorrow.strftime("%Y/%m/%d") in m.group(0), "討論串展開的信有期限欄")
+m = re.search(r'<div class="message err" id="row-DD02".*?</button>', threads_text, re.S)
+check(m is not None and "已逾期" in m.group(0), "討論串逾期的信標紅並寫已逾期")
 
 common.CACHE_FILE = tmp.name  # 已存在的資料夾不能當 sqlite 檔案。
 for path in ("/", "/mail/", "/threads/"):

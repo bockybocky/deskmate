@@ -71,6 +71,7 @@ BASE = """<!doctype html>
  .tile:hover{box-shadow:0 2px 8px #0002}
  .tname{font-weight:bold}
  .num{font-size:40px;font-weight:bold;margin:6px 0}
+ @media(max-width:390px){main{padding:10px}table{display:block;overflow-x:auto}.card{padding:12px 10px}input[type=text],input[type=search],input[type=date],input[type=time]{max-width:100%;box-sizing:border-box}}
 </style></head><body>
 <nav><span class="brand">{{ app_name }} <small>v{{ version }}</small></span>
  <a href="/" class="{{ 'on' if active=='/' }}">總覽</a>
@@ -80,6 +81,7 @@ BASE = """<!doctype html>
 </body></html>"""
 
 HOME = """<h2>{{ today }}　每日總覽</h2>
+{% if due_items %}<div class="card" id="due-overview"><strong>今天／明天到期</strong>{% for x in due_items %}<div class="{{ 'err' if x.overdue else '' }}"><a href="{{ x.url }}#{{ x.anchor }}">{{ x.label }}　{{ x.subject }}</a></div>{% endfor %}</div>{% endif %}
 <div class="grid">
 {% for c in cards %}
  <a class="tile {{ 'alert' if c.alert }}" href="{{ c.url }}">
@@ -130,7 +132,28 @@ def home():
         cards.append(c)
     wd = "一二三四五六日"[datetime.now().weekday()]
     today = datetime.now().strftime("%m/%d") + f"（{wd}）"
-    return page("每日總覽", render_template_string(HOME, cards=cards, today=today), "/")
+    due_items = []
+    try:
+        from datetime import timedelta
+        from deadline import find_deadline
+        import mail_tool, sent_tool, todo_tool
+        today_d = datetime.now().date()
+        for r in mail_tool.list_mail(30, False):
+            if r.get('due') and r['due']['date'] <= today_d + timedelta(days=1):
+                due_items.append(dict(label=r['due']['date'].strftime('%m/%d'), subject=r['subject'], url='/mail/', anchor='row-'+r['id'][:16], overdue=r['due']['date'] < today_d))
+        for r in sent_tool.list_promises(14):
+            if r.get('due') and r['due']['date'] <= today_d + timedelta(days=1):
+                due_items.append(dict(label=r['due']['date'].strftime('%m/%d'), subject=r['subject'], url='/promises/', anchor='row-'+r['id'][:16], overdue=r['due']['date'] < today_d))
+        for r in sent_tool.list_waiting(21, 2, 3):
+            if r.get('due') and r['due']['date'] <= today_d + timedelta(days=1):
+                due_items.append(dict(label=r['due']['date'].strftime('%m/%d'), subject=r['subject'], url='/waiting/', anchor='row-'+r['id'][:16], overdue=r['due']['date'] < today_d))
+        for t in todo_tool.todos():
+            if not t.get('done') and t.get('due') and datetime.fromisoformat(t['due']).date() <= today_d + timedelta(days=1):
+                due_items.append(dict(label=t['due'][5:].replace('-', '/'), subject=t['title'], url='/todo/', anchor='t'+t['id'], overdue=datetime.fromisoformat(t['due']).date() < today_d))
+        due_items.sort(key=lambda x: (not x['overdue'], x['label']))
+    except Exception:
+        due_items = []
+    return page("每日總覽", render_template_string(HOME, cards=cards, today=today, due_items=due_items), "/")
 
 
 if __name__ == "__main__":

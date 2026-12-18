@@ -176,7 +176,7 @@ PAGE = """
      <button onclick="act(u,'open','{{ m.id }}')">開信</button></div>
    {% endfor %}
  </td>
- <td style="white-space:nowrap"><button onclick="act(u,'open','{{ r.id }}')">開會議</button></td>
+ <td style="white-space:nowrap"><button onclick="act(u,'open','{{ r.id }}')">開會議</button><button data-id="{{ r.id }}" data-source="會議" data-due="{{ r.start.date().isoformat() }}" data-time="{{ r.start.strftime('%H:%M') }}" data-title="{{ r.subject }}：" onclick="toTodo(this)">轉成待辦</button></td>
 </tr>
 {% else %}<tr><td>沒有行程</td></tr>{% endfor %}
 </table></div>
