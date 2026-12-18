@@ -114,13 +114,14 @@ import app
 import attach_tool
 import calendar_tool
 import invite_tool
+import issues_tool
 import mail_tool
 import sent_tool
 import stats_tool
 import threads_tool
 import weekly_tool
 
-for module in (attach_tool, calendar_tool, invite_tool, mail_tool, sent_tool, stats_tool, threads_tool, weekly_tool):
+for module in (attach_tool, calendar_tool, invite_tool, issues_tool, mail_tool, sent_tool, stats_tool, threads_tool, weekly_tool):
     module.outlook = fake_outlook
 
 client = app.app.test_client()
@@ -208,6 +209,7 @@ import shutil
 import subprocess
 
 PAGES = ("/", "/mail/", "/promises/", "/waiting/", "/threads/", "/threads/?person=%E7%8E%8B%E5%B0%8F%E6%98%8E",
+         "/issues/", "/issues/terms", "/issues/timeline", "/issues/card",
          "/todo/", "/todo/?view=board", "/calendar/", "/invites/", "/stats/")
 SCRIPT_RE = re.compile(r"<script[^>]*>(.*?)</script>", re.S | re.I)
 NODE = shutil.which("node")
@@ -270,8 +272,9 @@ for path in ("/", "/mail/", "/threads/"):
 common.CACHE_FILE = os.path.join(tmp.name, "deskmate_cache.sqlite")
 
 home_v14 = client.get("/").get_data(as_text=True)
-check("v1.4" in home_v14, "首頁左上角顯示 v1.4")
+check("v1.5" in home_v14, "首頁左上角顯示 v1.5")
 check("溝通統計" in home_v14, "首頁總覽有「溝通統計」格")
+check("議題地圖" in home_v14, "首頁總覽有「議題地圖」格")
 
 def add_inbox(m):
     inbox.append(m)

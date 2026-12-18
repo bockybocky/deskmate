@@ -24,7 +24,7 @@ site.addsitedir(os.path.join(HERE, "lib"))
 from flask import Flask, render_template_string
 
 APP_NAME = "Deskmate"   # 網頁名稱，想換名字改這裡就好
-VERSION = "1.4"         # 顯示在左上角，帶進公司時一眼看得出是哪一版
+VERSION = "1.5"         # 顯示在左上角，帶進公司時一眼看得出是哪一版
 HOST = "127.0.0.1"   # 只讓這台電腦自己連，別人連不進來
 PORT = 8765
 
@@ -35,6 +35,7 @@ TOOLS = [
     ("/promises", "我答應的事", "我寄出的信裡答應要做、還沒做完的事", "sent_tool", "promises_bp"),
     ("/waiting", "等別人回覆", "我寄出去的請託或問題，過幾天還沒人回的", "sent_tool", "waiting_bp"),
     ("/threads", "議題討論串", "把最近收發的信依議題整理，查看球在誰手上", "threads_tool", "bp"),
+    ("/issues", "議題地圖", "把散在多串信與多人的同一件事收成議題，看大事件與下一關", "issues_tool", "bp"),
     ("/invites", "會議邀請", "還沒接受或拒絕、會議還沒開始的邀請", "invite_tool", "bp"),
     ("/calendar", "今天的行程", "今天和明天的會議，附上相關的信", "calendar_tool", "bp"),
     ("/attach", "附件中心", "最近收到的附件，可以搜尋、打開、存檔", "attach_tool", "bp"),
