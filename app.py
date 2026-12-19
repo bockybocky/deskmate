@@ -24,7 +24,7 @@ site.addsitedir(os.path.join(HERE, "lib"))
 from flask import Flask, render_template_string
 
 APP_NAME = "Deskmate"   # 網頁名稱，想換名字改這裡就好
-VERSION = "1.5"         # 顯示在左上角，帶進公司時一眼看得出是哪一版
+VERSION = "1.6"         # 顯示在左上角，帶進公司時一眼看得出是哪一版
 HOST = "127.0.0.1"   # 只讓這台電腦自己連，別人連不進來
 PORT = 8765
 
