@@ -41,7 +41,7 @@ TOOLS = [
     ("/attach", "附件中心", "最近收到的附件，可以搜尋、打開、存檔", "attach_tool", "bp"),
     ("/weekly", "本週工作摘要", "這週的信依工作串整理，可以複製去寫週報", "weekly_tool", "bp"),
     ("/stats", "溝通統計", "最近誰最常寄信給你、你多久回信、哪個時段最忙", "stats_tool", "bp"),
-    ("/notes", "便利貼", "六種顏色的便利貼，直接在紙上打字、拖曳換位置", "notes_tool", "bp"),
+    ("/notes", "便利貼", "六種顏色的便利貼，內容寫日期會自動排序，可標星號分輕重", "notes_tool", "bp"),
 ]
 
 BASE = """<!doctype html>
@@ -59,6 +59,9 @@ BASE = """<!doctype html>
  th,td{padding:7px 8px;border-bottom:1px solid #eee;text-align:left;vertical-align:top}
  th{background:#fafafa;white-space:nowrap}
  .why{color:#666;font-size:12px}
+ .help{background:#eef3fb;border-left:4px solid #2b3a55;border-radius:6px;padding:8px 14px;margin-bottom:14px;font-size:14px;color:#2b3a55}
+ .help summary{cursor:pointer;font-size:13px;margin-top:4px;color:#3d5a8a}
+ .help ul{margin:6px 0 2px;padding-left:20px;color:#333;line-height:1.7}
  .score{font-weight:bold;text-align:right}
  .low{opacity:.5}
  button{cursor:pointer;border:1px solid #bbb;background:#fff;border-radius:4px;padding:3px 8px;font-size:13px}
@@ -79,7 +82,7 @@ BASE = """<!doctype html>
  <a href="/" class="{{ 'on' if active=='/' }}">總覽</a>
  {% for url,name,desc in tools %}<a href="{{ url }}" class="{{ 'on' if active==url }}">{{ name }}</a>{% endfor %}
 </nav>
-<main>{{ body|safe }}</main>
+<main>{% if help %}<div class="help"><span>{{ help.desc }}</span>{% if help.steps %}<details><summary>怎麼用</summary><ul>{% for x in help.steps %}<li>{{ x }}</li>{% endfor %}</ul></details>{% endif %}</div>{% endif %}{{ body|safe }}</main>
 </body></html>"""
 
 HOME = """<h2>{{ today }}　每日總覽</h2>
@@ -101,10 +104,31 @@ app = Flask(__name__)
 LOADED = []   # (網址, 名稱, 說明)
 
 
+def load_help():
+    """把 使用說明.txt 每段【功能名】底下的「- 」條列讀進來，網頁每頁上方的「怎麼用」就用這份，說明只改一個地方"""
+    out, cur = {}, None
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "使用說明.txt"), encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("【") and line.endswith("】"):
+                    cur = out.setdefault(line[1:-1], [])
+                elif cur is not None and line.startswith("- "):
+                    cur.append(line[2:])
+    except OSError:
+        pass   # 沒有說明檔就只顯示一句話說明
+    return out
+
+
+HELP = load_help()
+
+
 def page(title, body, active):
-    """各工具用這個包上共用的導覽列"""
+    """各工具用這個包上共用的導覽列；工具頁上方加一句說明和可點開的「怎麼用」"""
+    tool = next((t for t in TOOLS if t[0] == active), None)
+    help_ = dict(desc=tool[2], steps=HELP.get(tool[1], [])) if tool else None
     return render_template_string(BASE, title=title, body=body, app_name=APP_NAME,
-                                  version=VERSION, active=active, tools=LOADED)
+                                  version=VERSION, active=active, tools=LOADED, help=help_)
 
 
 app.config["PAGE"] = page   # 工具裡用 current_app.config["PAGE"](...) 呼叫
