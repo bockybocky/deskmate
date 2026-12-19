@@ -77,6 +77,14 @@ PAGE = """
  .note textarea::placeholder{color:var(--ink);opacity:.6}
  .foot{display:flex;justify-content:space-between;padding:0 16px 10px;font-size:11px;color:var(--ink);
        font-variant-numeric:tabular-nums}
+ .stars{display:flex;gap:0;margin-left:2px}
+ .star{border:0;background:none;padding:2px 1px;font-size:15px;line-height:1;cursor:pointer;color:var(--ink);opacity:.28}
+ .star.on{opacity:1;color:#b7791f}
+ .star:hover{opacity:.8}
+ .due{font-weight:bold}
+ .due.late{color:#b42318}
+ .sorts{display:flex;gap:6px;align-items:center;font-size:12px;color:#5b6474;margin:-8px 0 16px;flex-wrap:wrap}
+ .manual-off .grip{visibility:hidden}
  .empty{grid-column:1/-1;border:2px dashed #cfd5df;border-radius:8px;padding:48px 24px;text-align:center;color:#5b6474}
  .nb button:focus-visible,.nb textarea:focus-visible{outline:2px solid #2b3a55;outline-offset:2px}
  .nb ::selection{background:#2b3a5533}
@@ -110,7 +118,13 @@ PAGE = """
     {% endfor %}
    </div>
   </div>
-  <p class="hint">直接在紙上打字，停手就自動存。拖左上角的握把換位置；也可以在紙上按 Alt＋左右鍵移動。</p>
+  <p class="hint">直接在紙上打字，停手就自動存。內容裡寫日期（例如 12/20、2026/12/20、12月20日）就會抓出來排序。
+   點星星標重要程度（最多三顆）。</p>
+  <div class="sorts" role="group" aria-label="排列方式">排列：
+   <button class="chip" data-s="date" aria-pressed="true">依日期</button>
+   <button class="chip" data-s="stars" aria-pressed="false">依星號</button>
+   <button class="chip" data-s="manual" aria-pressed="false">自己排（可拖曳）</button>
+  </div>
   <div class="wall" id="wall"></div>
  </section>
 </div>
@@ -122,6 +136,7 @@ PAGE = """
      <circle cx="4" cy="3" r="1.3"/><circle cx="10" cy="3" r="1.3"/><circle cx="4" cy="7" r="1.3"/>
      <circle cx="10" cy="7" r="1.3"/><circle cx="4" cy="11" r="1.3"/><circle cx="10" cy="11" r="1.3"/></svg>
    </button>
+   <span class="stars" role="group" aria-label="重要程度"></span>
    <span class="sp"></span>
    <span class="tools"></span>
    <button class="del" title="撕掉" aria-label="撕掉這張">
@@ -130,7 +145,7 @@ PAGE = """
    </button>
   </div>
   <textarea maxlength="{{ max_text }}" placeholder="寫點什麼…" aria-label="便利貼內容"></textarea>
-  <div class="foot"><span class="when"></span><span class="state"></span></div>
+  <div class="foot"><span class="due"></span><span class="when"></span><span class="state"></span></div>
  </article>
 </template>
 <script>
@@ -155,9 +170,59 @@ function paint(el, n){
   el.querySelectorAll('.sw').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === n.color));
 }
 
+// 從內容抓第一個日期：2026/12/20、2026-12-20、12月20日、12/20（沒寫年份就當今年）
+const DATE_RES = [
+  [new RegExp('(20[0-9]{2})[-/.]([0-9]{1,2})[-/.]([0-9]{1,2})'), m => [+m[1], +m[2], +m[3]]],
+  [new RegExp('([0-9]{1,2})月([0-9]{1,2})[日號]?'), m => [0, +m[1], +m[2]]],
+  [new RegExp('(^|[^0-9/.])([0-9]{1,2})[/.]([0-9]{1,2})($|[^0-9/.])'), m => [0, +m[2], +m[3]]],
+];
+function dueOf(n){
+  const t = n.text || '';
+  for(const [re, pick] of DATE_RES){
+    const m = t.match(re); if(!m) continue;
+    let [y, mo, d] = pick(m); if(!y) y = new Date().getFullYear();
+    if(mo < 1 || mo > 12 || d < 1 || d > 31) continue;
+    return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+  return '';
+}
+function today(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+let sortBy = 'date';
+try { sortBy = localStorage.getItem('deskmate_notes_sort') || 'date'; } catch(e) {}
+function ordered(list){
+  if(sortBy === 'manual') return list;
+  const idx = new Map(NOTES.map((n, i) => [n.id, i]));
+  const byStars = (a, b) => (b.stars || 0) - (a.stars || 0);
+  const byDate = (a, b) => { const x = dueOf(a), y = dueOf(b);
+    if(x === y) return 0; if(!x) return 1; if(!y) return -1; return x < y ? -1 : 1; };
+  return [...list].sort((a, b) => (sortBy === 'date' ? (byDate(a, b) || byStars(a, b)) : (byStars(a, b) || byDate(a, b)))
+                                   || idx.get(a.id) - idx.get(b.id));
+}
+function paintDue(el, n){
+  const s = el.querySelector('.due'), d = dueOf(n);
+  s.textContent = d ? '📅 ' + d.slice(5).replace('-', '/') : '';
+  s.title = d ? '從內容抓到的日期：' + d : '';
+  s.classList.toggle('late', !!d && d < today());
+}
+function paintStars(el, n){
+  el.querySelectorAll('.star').forEach(b => { const on = +b.dataset.v <= (n.stars || 0);
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+}
+async function setStars(n, el, v){
+  const old = n.stars || 0; n.stars = (old === v) ? 0 : v; paintStars(el, n);
+  try{ await post('/update', {id:n.id, stars:n.stars}); if(sortBy !== 'manual') render(); }
+  catch(e){ n.stars = old; paintStars(el, n); alert('星號沒存到：' + e.message); }
+}
+function setSort(s){
+  sortBy = s; try { localStorage.setItem('deskmate_notes_sort', s); } catch(e) {}
+  document.querySelectorAll('.sorts .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.s === s));
+  render();
+}
+
 function render(freshId){
   wall.innerHTML = '';
-  const shown = NOTES.filter(n => !filter || n.color === filter);
+  wall.classList.toggle('manual-off', sortBy !== 'manual');
+  const shown = ordered(NOTES.filter(n => !filter || n.color === filter));
   document.getElementById('total').textContent = NOTES.length ? NOTES.length + ' 張' : '';
   if(!shown.length){
     const e = document.createElement('div'); e.className = 'empty';
@@ -174,12 +239,20 @@ function render(freshId){
       b.onclick = () => recolor(n, el, k); tools.appendChild(b);
     }
     paint(el, n);
+    const stars = el.querySelector('.stars');
+    for(let v = 1; v <= 3; v++){
+      const b = document.createElement('button'); b.className = 'star'; b.dataset.v = v; b.textContent = '★';
+      b.title = v + ' 顆星（再按一次取消）'; b.setAttribute('aria-label', v + ' 顆星');
+      b.onclick = () => setStars(n, el, v); stars.appendChild(b);
+    }
+    paintStars(el, n);
     const ta = el.querySelector('textarea'); ta.value = n.text || '';
     el.querySelector('.when').textContent = when(n);
+    paintDue(el, n);
     ta.addEventListener('input', () => queueSave(n, el, ta));
     ta.addEventListener('blur', () => flush(n.id));
     ta.addEventListener('keydown', ev => {
-      if(ev.altKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')){ ev.preventDefault(); nudge(n.id, ev.key === 'ArrowLeft' ? -1 : 1); }
+      if(sortBy === 'manual' && ev.altKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')){ ev.preventDefault(); nudge(n.id, ev.key === 'ArrowLeft' ? -1 : 1); }
     });
     el.querySelector('.del').onclick = () => removeNote(n);
     wireDrag(el);
@@ -196,7 +269,7 @@ async function addNote(color){
 
 const timers = {};
 function queueSave(n, el, ta){
-  n.text = ta.value; el.querySelector('.state').textContent = '…';
+  n.text = ta.value; el.querySelector('.state').textContent = '…'; paintDue(el, n);
   clearTimeout(timers[n.id]?.t);
   timers[n.id] = {t: setTimeout(() => save(n, el), 700), n, el};
 }
@@ -246,7 +319,7 @@ let dragId = null;
 function wireDrag(el){
   const grip = el.querySelector('.grip');
   grip.addEventListener('mousedown', () => { el.draggable = true; });
-  el.addEventListener('dragstart', ev => { dragId = el.dataset.id; el.classList.add('dragging'); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', dragId); });
+  el.addEventListener('dragstart', ev => { if(sortBy !== 'manual'){ ev.preventDefault(); return; } dragId = el.dataset.id; el.classList.add('dragging'); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', dragId); });
   el.addEventListener('dragend', () => { el.draggable = false; el.classList.remove('dragging'); wall.querySelectorAll('.over').forEach(x => x.classList.remove('over')); });
   el.addEventListener('dragover', ev => { if(dragId && dragId !== el.dataset.id){ ev.preventDefault(); el.classList.add('over'); } });
   el.addEventListener('dragleave', () => el.classList.remove('over'));
@@ -256,10 +329,12 @@ function wireDrag(el){
 
 function setFilter(f){
   filter = f;
-  document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.f === f));
+  document.querySelectorAll('.filters .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.f === f));
   render();
 }
-document.querySelectorAll('.chip').forEach(c => c.onclick = () => setFilter(c.dataset.f));
+document.querySelectorAll('.filters .chip').forEach(c => c.onclick = () => setFilter(c.dataset.f));
+document.querySelectorAll('.sorts .chip').forEach(c => { c.onclick = () => setSort(c.dataset.s);
+  c.setAttribute('aria-pressed', c.dataset.s === sortBy); });
 window.addEventListener('beforeunload', () => Object.keys(timers).forEach(flush));
 render();
 </script>
@@ -324,6 +399,10 @@ def update():
         if d["color"] not in COLOR_KEYS:
             return jsonify(ok=False, error="沒有這個顏色"), 400
         n["color"] = d["color"]
+    if "stars" in d:
+        if d["stars"] not in (0, 1, 2, 3):
+            return jsonify(ok=False, error="星號只能 0 到 3 顆"), 400
+        n["stars"] = d["stars"]
     n["updated"] = _now()
     data_set("notes", items)
     return jsonify(ok=True, note=n)
