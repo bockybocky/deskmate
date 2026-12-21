@@ -221,7 +221,7 @@ check(issues_tool.summary.alert() is True and "1 個議題有下一關在 7 天�
 
 # 10. 所有新頁 200、首頁含議題地圖與 v1.5、手機單欄 CSS、node --check
 home_html = client.get("/").get_data(as_text=True)
-check("議題地圖" in home_html and "v1.5" in home_html, "首頁有「議題地圖」格與「v1.5」")
+check("議題地圖" in home_html and "v" + app.VERSION in home_html, "首頁有「議題地圖」格與目前版本號")
 
 NODE = shutil.which("node")
 SCRIPT_RE = re.compile(r"<script[^>]*>(.*?)</script>", re.S | re.I)

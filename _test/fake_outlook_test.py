@@ -272,7 +272,7 @@ for path in ("/", "/mail/", "/threads/"):
 common.CACHE_FILE = os.path.join(tmp.name, "deskmate_cache.sqlite")
 
 home_v14 = client.get("/").get_data(as_text=True)
-check("v1.5" in home_v14, "首頁左上角顯示 v1.5")
+check("v" + app.VERSION in home_v14, "首頁左上角顯示目前版本號")
 check("溝通統計" in home_v14, "首頁總覽有「溝通統計」格")
 check("議題地圖" in home_v14, "首頁總覽有「議題地圖」格")
 

@@ -39,6 +39,13 @@ def _day(token, base):
     return d
 
 def find_deadline(text, base):
+    # 信裡的「15/3」「26-15」等數字會被當成 15 月、26 月；不合理的日期一律當作沒有期限，不讓整頁壞掉
+    try:
+        return _find_deadline(text, base)
+    except ValueError:
+        return None
+
+def _find_deadline(text, base):
     text = text or ''; b = base if isinstance(base, datetime) else datetime.combine(base, datetime.min.time())
     candidates=[]
     for m in _DATE.finditer(text):
@@ -46,7 +53,10 @@ def find_deadline(text, base):
         before=text[max(0,start-40):start]; after=text[end:min(len(text),end+40)]
         if not (_NEAR.search(m.group(0)+before+after) or re.search(r'(請|麻煩|請於|please|confirm|回覆|provide|給我|完成|交付|^\s*(?:next|tomorrow|today))', sentence, re.I)):
             continue
-        d=_day(m.group(0),b)
+        try:
+            d=_day(m.group(0),b)
+        except ValueError:   # 這串數字不是合理日期（例如 15 月），只略過這一個，繼續找別的
+            continue
         if not d: continue
         around=text[max(0,start-30):min(len(text),end+30)]
         tm=None; tmatches=list(_TIME.finditer(around))
@@ -59,7 +69,10 @@ def find_deadline(text, base):
                 hh=int(z.group(1)); mm=int(z.group(2) or 0); ap=(z.group(3) or '').lower() if z.lastindex and z.lastindex>=3 else ''
             if ap in ('下午','晚上','pm') and hh<12: hh+=12
             if ap in ('上午','早上','am') and hh==12: hh=0
-            tm=datetime.combine(d, datetime.min.time()).replace(hour=hh,minute=mm).time()
+            try:
+                tm=datetime.combine(d, datetime.min.time()).replace(hour=hh,minute=mm).time()
+            except ValueError:   # 例如 35:00 不是合理時間，日期照留、時間不填
+                tm=None
         candidates.append((d,tm,m.group(0)))
     if not candidates and (_NEAR.search(text) or re.search(r'(請|麻煩|please|confirm|回覆|完成)', text, re.I)):
         tmatches=list(_TIME.finditer(text))
